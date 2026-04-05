@@ -75,6 +75,8 @@ Backend foundation lives under `supabase/` and includes:
 - scheduled sync
 - retry/backoff for Canvas rate limits and transient failures
 - partial sync isolation and sync issue logging
+- reminder dispatch worker and delivery logging
+- safer mobile contract via RPCs instead of direct reads from token-bearing tables
 
 Important migrations:
 
@@ -82,6 +84,7 @@ Important migrations:
 - [202604050002_canvas_oauth_and_scheduler.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050002_canvas_oauth_and_scheduler.sql)
 - [202604050003_partial_sync_resilience.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050003_partial_sync_resilience.sql)
 - [202604050004_mobile_oauth_redirect.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050004_mobile_oauth_redirect.sql)
+- [202604050005_contracts_security_and_reminders.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050005_contracts_security_and_reminders.sql)
 
 Deploy backend:
 
@@ -97,6 +100,7 @@ Expected deploy env:
 - `CANVAS_CLIENT_SECRET`
 - `CANVAS_REDIRECT_URI`
 - `SYNC_CRON_SECRET`
+- `REMINDER_CRON_SECRET`
 
 ## What is real now
 
@@ -104,9 +108,12 @@ Expected deploy env:
 - there is now a working Expo app scaffold
 - the app is wired to Supabase Auth, Canvas connect, sync, and recommendation rendering
 - backend sync is resilient enough to survive flaky courses without throwing away the whole run
+- the mobile app now uses stable RPC contracts for dashboard feed and connection status
+- reminder dispatch has a backend worker and delivery log path
 
 ## Remaining gaps
 
 - no live deploy has been run from this machine yet because deploy env vars are still missing
 - the mobile app has one focused screen, not a full multi-screen navigation flow yet
-- push reminder delivery is still deferred
+- device push token registration is not wired into the mobile app yet
+- database-level token encryption at rest is still a worthwhile future hardening step

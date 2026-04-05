@@ -6,6 +6,7 @@ export type Env = {
   canvasClientSecret: string;
   canvasRedirectUri: string;
   syncCronSecret: string;
+  reminderCronSecret: string;
 };
 
 export function getEnv(): Env {
@@ -17,6 +18,7 @@ export function getEnv(): Env {
     canvasClientSecret: Deno.env.get("CANVAS_CLIENT_SECRET") ?? "",
     canvasRedirectUri: Deno.env.get("CANVAS_REDIRECT_URI") ?? "",
     syncCronSecret: Deno.env.get("SYNC_CRON_SECRET") ?? "",
+    reminderCronSecret: Deno.env.get("REMINDER_CRON_SECRET") ?? "",
   };
 }
 

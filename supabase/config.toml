@@ -37,3 +37,6 @@ verify_jwt = false
 
 [functions.scheduled-sync]
 verify_jwt = false
+
+[functions.reminder-dispatch]
+verify_jwt = false

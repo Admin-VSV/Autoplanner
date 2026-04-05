@@ -84,10 +84,9 @@ export async function runManualSync() {
 }
 
 export async function loadDashboardAssignments(): Promise<DashboardAssignmentRecord[]> {
-  const { data, error } = await supabase
-    .from("dashboard_assignment_candidates")
-    .select("id, course_id, course_name, name, due_at, points_possible, canvas_submission_state, override_status, missing")
-    .order("computed_importance_score", { ascending: false });
+  const { data, error } = await supabase.rpc("get_dashboard_feed", {
+    limit_count: 50,
+  });
 
   if (error) {
     throw error;
@@ -97,17 +96,13 @@ export async function loadDashboardAssignments(): Promise<DashboardAssignmentRec
 }
 
 export async function loadConnectionStatus(): Promise<ConnectionStatus | null> {
-  const { data, error } = await supabase
-    .from("canvas_connections")
-    .select("last_synced_at, sync_status, last_sync_error_message")
-    .eq("is_active", true)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc("get_canvas_connection_status");
 
   if (error) {
     throw error;
   }
 
-  return data as ConnectionStatus | null;
+  return (data?.[0] ?? null) as ConnectionStatus | null;
 }
 
 export async function markAssignmentDone(assignmentId: string) {

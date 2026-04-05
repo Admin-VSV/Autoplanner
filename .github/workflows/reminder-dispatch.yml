@@ -1,0 +1,20 @@
+name: Reminder Dispatch
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  reminder-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call reminder dispatch
+        env:
+          REMINDER_DISPATCH_URL: ${{ secrets.REMINDER_DISPATCH_URL }}
+          REMINDER_CRON_SECRET: ${{ secrets.REMINDER_CRON_SECRET }}
+        run: |
+          curl --fail --show-error --silent \
+            -X POST "$REMINDER_DISPATCH_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-reminder-secret: $REMINDER_CRON_SECRET"

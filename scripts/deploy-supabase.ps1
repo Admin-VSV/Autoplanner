@@ -15,5 +15,6 @@ cmd /c npx supabase functions deploy canvas-oauth-start
 cmd /c npx supabase functions deploy canvas-oauth-callback
 cmd /c npx supabase functions deploy canvas-sync
 cmd /c npx supabase functions deploy scheduled-sync
+cmd /c npx supabase functions deploy reminder-dispatch
 
 Write-Host 'Supabase deploy complete.'

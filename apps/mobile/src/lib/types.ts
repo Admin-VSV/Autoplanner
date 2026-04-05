@@ -14,4 +14,5 @@ export type ConnectionStatus = {
   last_synced_at: string | null;
   sync_status: "idle" | "syncing" | "error" | null;
   last_sync_error_message: string | null;
+  next_sync_at?: string | null;
 };
