@@ -1,11 +1,14 @@
-{
+﻿{
   "name": "studypilot-backend",
   "private": true,
   "scripts": {
-    "supabase:login": "npx supabase login",
-    "supabase:link": "npx supabase link --project-ref %SUPABASE_PROJECT_REF%",
-    "supabase:push": "npx supabase db push",
-    "supabase:deploy:functions": "npx supabase functions deploy canvas-oauth-start canvas-oauth-callback canvas-sync scheduled-sync",
+    "mobile:start": "cmd /c npm --prefix apps\\mobile run start",
+    "mobile:web": "cmd /c npm --prefix apps\\mobile run web",
+    "mobile:typecheck": "cmd /c npm --prefix apps\\mobile run typecheck",
+    "supabase:login": "cmd /c npx supabase login",
+    "supabase:link": "cmd /c npx supabase link --project-ref %SUPABASE_PROJECT_REF%",
+    "supabase:push": "cmd /c npx supabase db push",
+    "supabase:deploy:functions": "cmd /c npx supabase functions deploy canvas-oauth-start && cmd /c npx supabase functions deploy canvas-oauth-callback && cmd /c npx supabase functions deploy canvas-sync && cmd /c npx supabase functions deploy scheduled-sync",
     "supabase:deploy": "powershell -ExecutionPolicy Bypass -File .\\scripts\\deploy-supabase.ps1",
     "test": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
   }

@@ -17,6 +17,9 @@ Deno.serve(async (request) => {
 
     const body = await request.json();
     const canvasDomain = String(body.canvasDomain ?? "").trim();
+    const appRedirectUrl = typeof body.appRedirectUrl === "string"
+      ? body.appRedirectUrl.trim()
+      : "";
 
     if (!canvasDomain) {
       return json({ error: "canvasDomain is required" }, 400);
@@ -49,6 +52,7 @@ Deno.serve(async (request) => {
         user_id: user.id,
         canvas_domain: canvasDomain,
         expires_at: expiresAt,
+        app_redirect_url: appRedirectUrl || null,
       });
 
     if (stateError) {

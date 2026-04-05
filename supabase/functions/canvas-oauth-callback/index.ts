@@ -73,6 +73,12 @@ Deno.serve(async (request) => {
       throw profileError;
     }
 
+    if (oauthState.app_redirect_url) {
+      const redirectUrl = new URL(oauthState.app_redirect_url);
+      redirectUrl.searchParams.set("canvas", "success");
+      return Response.redirect(redirectUrl.toString(), 302);
+    }
+
     return text("Canvas connected successfully. You can return to StudyPilot.");
   } catch (error) {
     return text(error instanceof Error ? error.message : "unknown error", 500);

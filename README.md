@@ -1,132 +1,112 @@
-# StudyPilot Backend Foundation
+﻿# StudyPilot Full App Repo
 
-This repo contains the V1 backend foundation for StudyPilot.
+This repo now contains two major parts of the StudyPilot V1 build:
 
-The backend is optimized for one promise:
+- `studypilot/`: person 3's recommendation engine and tests
+- `apps/mobile/`: Expo mobile app scaffold wired to Supabase and the recommendation engine
+- `supabase/`: backend schema, functions, migrations, and sync infrastructure
+
+StudyPilot is optimized for one promise:
 
 > Never miss important assignments again.
 
-## What is included
+## Repo layout
 
-- Supabase schema for users, Canvas connections, courses, assignments, assignment state, reminders, sync runs, and OAuth state handoff
-- Row Level Security policies for per-user data isolation
-- SQL functions/views for dashboard candidates, reminder reads, due-sync selection, and manual override writes
-- Supabase Edge Functions for Canvas OAuth start, OAuth callback, manual sync, and scheduled sync
-- Retry and backoff helpers for Canvas rate limits and transient network failures
-- Partial sync isolation, so one bad course or assignment does not poison the whole sync run
-- Deno unit tests plus a pgTAP SQL regression test
-- Backend plan documenting product and engineering decisions
+- `apps/mobile/`
+  Expo app for sign in, Canvas connect, sync, and the daily top 3 dashboard
+- `studypilot/`
+  Shared recommendation logic used by the mobile app
+- `supabase/`
+  Supabase database schema, edge functions, and SQL tests
+- `docs/`
+  Backend plan and integration notes
+- `.github/workflows/scheduled-sync.yml`
+  Background scheduler that calls the deployed sync function every 15 minutes
 
-## Backend shape
+## Mobile app
 
-- `supabase/migrations/202604050001_backend_foundation.sql`: base schema, indexes, RLS, and helper SQL
-- `supabase/migrations/202604050002_canvas_oauth_and_scheduler.sql`: OAuth state storage and scheduled sync support
-- `supabase/migrations/202604050003_partial_sync_resilience.sql`: partial sync status and per-run issue tracking
-- `supabase/functions/shared/canvas.ts`: Canvas API client and mapping helpers
-- `supabase/functions/shared/canvas-auth.ts`: token exchange, refresh, and expiry helpers
-- `supabase/functions/shared/http.ts`: retry/backoff wrapper for rate limits and transient failures
-- `supabase/functions/shared/sync.ts`: shared sync engine used by manual and scheduled sync
-- `supabase/functions/canvas-oauth-start/index.ts`: returns the Canvas authorize URL for an authenticated user
-- `supabase/functions/canvas-oauth-callback/index.ts`: exchanges code for tokens and stores the Canvas connection
-- `supabase/functions/canvas-sync/index.ts`: authenticated manual sync endpoint
-- `supabase/functions/scheduled-sync/index.ts`: background sync endpoint protected by `SYNC_CRON_SECRET`
-- `supabase/functions/shared/__tests__/`: Deno unit tests
-- `supabase/tests/assignment_helpers.sql`: pgTAP SQL regression test
-- `.github/workflows/scheduled-sync.yml`: GitHub Actions scheduler for `scheduled-sync`
-- `docs/mobile-oauth-wiring.md`: Expo handoff doc for frontend Canvas connect flow
-- `docs/backend-plan.md`: implementation plan with architecture, failure modes, and deferred scope
+The mobile app lives in [apps/mobile/App.tsx](C:\Users\gamer\OneDrive\Documents\New project\apps\mobile\App.tsx).
 
-## OAuth flow
+Current mobile flow:
 
-1. App signs the user into Supabase.
-2. App calls `canvas-oauth-start` with the Canvas domain.
-3. Function stores a short-lived `state` row and returns the Canvas authorize URL.
-4. User authorizes against Canvas.
-5. Canvas redirects to `CANVAS_REDIRECT_URI`, which should point to `canvas-oauth-callback`.
-6. Callback validates and consumes the state, exchanges the code, fetches the Canvas profile, and upserts `canvas_connections`.
-7. The next sync can start immediately because `next_sync_at` is set to now.
+1. Sign in or create account with Supabase Auth.
+2. Enter Canvas domain.
+3. Connect Canvas through browser-based OAuth.
+4. Return to the app with the custom `studypilot://` redirect.
+5. Trigger first sync.
+6. Render the top 3 tasks, reminder-safe nudges, and override actions.
 
-## Sync flow
+Run it:
 
-Manual sync:
-
-1. App calls `canvas-sync` with the user JWT.
-2. Function loads the active Canvas connection.
-3. If the token is near expiry, it refreshes it first.
-4. Shared sync engine pulls courses, assignments, and submission state.
-5. Scores and assignment states are upserted.
-6. Sync run is logged and `next_sync_at` advances by 30 minutes.
-
-Scheduled sync:
-
-1. Your scheduler calls `scheduled-sync` with `x-sync-secret: $SYNC_CRON_SECRET`.
-2. Function selects due connections with `get_due_canvas_connections(...)`.
-3. Each connection runs through the exact same shared sync engine as manual sync.
-4. Failures move the connection into `error` status and retry in 10 minutes.
-
-Partial sync behavior:
-
-1. If a whole course fails, the run keeps going and logs a `course_sync` warning.
-2. If a single assignment fails, the rest of that course still continues.
-3. Warnings are written to `sync_runs.warnings` and `sync_run_issues`.
-4. The run status becomes `partial` instead of `failed` when some useful data still made it through.
-
-## Environment
-
-See `.env.example` for the variables used by the functions.
-
-Required runtime variables:
-
-- `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `CANVAS_CLIENT_ID`
-- `CANVAS_CLIENT_SECRET`
-- `CANVAS_REDIRECT_URI`
-- `SYNC_CRON_SECRET`
-
-## Testing
-
-Deno unit tests:
-
-```bash
-deno test .\supabase\functions\shared\__tests__ --allow-none
+```powershell
+npm run mobile:start
 ```
 
-SQL regression test after migrations are applied:
+Typecheck it:
 
-```bash
-psql "$SUPABASE_DB_URL" -f .\supabase\tests\assignment_helpers.sql
+```powershell
+npm run mobile:typecheck
 ```
 
-## Deploy
+Required mobile env:
 
-Expected deploy environment variables:
+- `EXPO_PUBLIC_SUPABASE_URL`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
 
-- `SUPABASE_PROJECT_REF`
-- `SUPABASE_ACCESS_TOKEN`
+See [apps/mobile/.env.example](C:\Users\gamer\OneDrive\Documents\New project\apps\mobile\.env.example).
 
-Windows deploy:
+## Shared recommendation module
+
+The Expo app reuses person 3's recommendation module directly through:
+
+- [service.ts](C:\Users\gamer\OneDrive\Documents\New project\studypilot\service.ts)
+- [recommendation-engine.ts](C:\Users\gamer\OneDrive\Documents\New project\studypilot\recommendation-engine.ts)
+
+The mobile normalization layer lives in:
+
+- [recommendations.ts](C:\Users\gamer\OneDrive\Documents\New project\apps\mobile\src\lib\recommendations.ts)
+
+## Backend
+
+Backend foundation lives under `supabase/` and includes:
+
+- Canvas OAuth start/callback
+- manual sync
+- scheduled sync
+- retry/backoff for Canvas rate limits and transient failures
+- partial sync isolation and sync issue logging
+
+Important migrations:
+
+- [202604050001_backend_foundation.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050001_backend_foundation.sql)
+- [202604050002_canvas_oauth_and_scheduler.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050002_canvas_oauth_and_scheduler.sql)
+- [202604050003_partial_sync_resilience.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050003_partial_sync_resilience.sql)
+- [202604050004_mobile_oauth_redirect.sql](C:\Users\gamer\OneDrive\Documents\New project\supabase\migrations\202604050004_mobile_oauth_redirect.sql)
+
+Deploy backend:
 
 ```powershell
 npm run supabase:deploy
 ```
 
-This script links the project, pushes migrations, and deploys all four edge functions.
+Expected deploy env:
 
-## Scheduler setup
-
-The repo includes `.github/workflows/scheduled-sync.yml`.
-
-Add these GitHub Actions secrets:
-
-- `SCHEDULED_SYNC_URL`
-  Example: `https://<project-ref>.supabase.co/functions/v1/scheduled-sync`
+- `SUPABASE_PROJECT_REF`
+- `SUPABASE_ACCESS_TOKEN`
+- `CANVAS_CLIENT_ID`
+- `CANVAS_CLIENT_SECRET`
+- `CANVAS_REDIRECT_URI`
 - `SYNC_CRON_SECRET`
 
-The workflow runs every 15 minutes and calls the deployed `scheduled-sync` endpoint.
+## What is real now
 
-## Notes
+- this repo is no longer just person 3's logic folder
+- there is now a working Expo app scaffold
+- the app is wired to Supabase Auth, Canvas connect, sync, and recommendation rendering
+- backend sync is resilient enough to survive flaky courses without throwing away the whole run
 
-This foundation keeps every data row scoped by `user_id`.
-That is intentionally simple for V1. It avoids multi-tenant edge cases and keeps trust high while the product is still learning.
+## Remaining gaps
+
+- no live deploy has been run from this machine yet because deploy env vars are still missing
+- the mobile app has one focused screen, not a full multi-screen navigation flow yet
+- push reminder delivery is still deferred
