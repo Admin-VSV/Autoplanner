@@ -1,0 +1,10 @@
+{
+  "tasks": {
+    "test": "deno test supabase/functions/shared/__tests__ --allow-none"
+  },
+  "fmt": {
+    "semiColons": true,
+    "singleQuote": false,
+    "lineWidth": 100
+  }
+}
