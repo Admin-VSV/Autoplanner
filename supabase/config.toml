@@ -35,6 +35,9 @@ verify_jwt = true
 [functions.canvas-oauth-callback]
 verify_jwt = false
 
+[functions.canvas-token-connect]
+verify_jwt = true
+
 [functions.scheduled-sync]
 verify_jwt = false
 

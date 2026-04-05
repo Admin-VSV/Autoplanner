@@ -65,9 +65,10 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 ### Canvas connect
 
 - enter real Canvas domain
-- tap `Connect Canvas`
-- complete OAuth in browser
-- confirm browser redirects back into `studypilot://canvas-auth`
+- either:
+  - tap `Connect Canvas` and complete OAuth in browser, or
+  - paste a personal access token and tap `Connect With Personal Token`
+- if using OAuth, confirm browser redirects back into `studypilot://canvas-auth`
 
 ### Sync
 
@@ -119,3 +120,4 @@ That is the app/backend contract to keep stable while the schema evolves behind 
 - mobile app does not yet register device push tokens automatically
 - reminder worker is ready to dispatch, but real push delivery depends on active device tokens
 - token storage is safer now from the client side because the app no longer reads `canvas_connections`, but database-level encryption at rest is still worth doing later
+- student-mode personal token connect is intended for testing and early MVP usage, not ideal long-term public onboarding

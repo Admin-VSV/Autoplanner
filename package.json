@@ -8,7 +8,7 @@
     "supabase:login": "cmd /c npx supabase login",
     "supabase:link": "cmd /c npx supabase link --project-ref %SUPABASE_PROJECT_REF%",
     "supabase:push": "cmd /c npx supabase db push",
-    "supabase:deploy:functions": "cmd /c npx supabase functions deploy canvas-oauth-start && cmd /c npx supabase functions deploy canvas-oauth-callback && cmd /c npx supabase functions deploy canvas-sync && cmd /c npx supabase functions deploy scheduled-sync && cmd /c npx supabase functions deploy reminder-dispatch",
+    "supabase:deploy:functions": "cmd /c npx supabase functions deploy canvas-oauth-start && cmd /c npx supabase functions deploy canvas-oauth-callback && cmd /c npx supabase functions deploy canvas-token-connect && cmd /c npx supabase functions deploy canvas-sync && cmd /c npx supabase functions deploy scheduled-sync && cmd /c npx supabase functions deploy reminder-dispatch",
     "supabase:deploy": "powershell -ExecutionPolicy Bypass -File .\\scripts\\deploy-supabase.ps1",
     "test": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
   }

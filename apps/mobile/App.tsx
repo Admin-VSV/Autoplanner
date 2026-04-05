@@ -17,6 +17,7 @@ import type { ReminderCandidate, RankedAssignment } from "../../studypilot/recom
 import { SectionCard } from "./src/components/SectionCard";
 import { TaskCard } from "./src/components/TaskCard";
 import {
+  connectCanvasWithPersonalToken,
   connectCanvas,
   loadConnectionStatus,
   loadDashboardAssignments,
@@ -38,6 +39,7 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [canvasDomain, setCanvasDomain] = useState("");
+  const [canvasAccessToken, setCanvasAccessToken] = useState("");
   const [assignments, setAssignments] = useState<DashboardAssignmentRecord[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | null>(null);
 
@@ -133,6 +135,19 @@ export default function App() {
       }
     } catch (error) {
       Alert.alert("Sync failed", toMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePersonalTokenConnect() {
+    try {
+      setBusy(true);
+      await connectCanvasWithPersonalToken(canvasDomain.trim(), canvasAccessToken.trim());
+      await refreshDashboard();
+      Alert.alert("Canvas connected", "Your personal token was validated and synced.");
+    } catch (error) {
+      Alert.alert("Personal token connect failed", toMessage(error));
     } finally {
       setBusy(false);
     }
@@ -238,6 +253,22 @@ export default function App() {
                   <Text style={styles.secondaryButtonText}>{busy ? "Syncing..." : "Sync Now"}</Text>
                 </Pressable>
               </View>
+              <SectionCard
+                eyebrow="Student mode"
+                title="No admin access?"
+                detail="Paste a personal Canvas access token here if your school allows student tokens. This is the fastest way to test StudyPilot on your own account."
+              />
+              <TextInput
+                style={[styles.input, styles.tokenInput]}
+                placeholder="Canvas personal access token"
+                autoCapitalize="none"
+                secureTextEntry
+                value={canvasAccessToken}
+                onChangeText={setCanvasAccessToken}
+              />
+              <Pressable style={[styles.bigButton, styles.secondaryButton]} onPress={() => void handlePersonalTokenConnect()}>
+                <Text style={styles.secondaryButtonText}>{busy ? "Validating..." : "Connect With Personal Token"}</Text>
+              </Pressable>
             </View>
 
             {connectionStatus?.last_sync_error_message ? (
@@ -413,6 +444,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     fontSize: 16,
     color: "#201b17",
+  },
+  tokenInput: {
+    minHeight: 90,
+    textAlignVertical: "top",
   },
   rowButtons: {
     flexDirection: "row",

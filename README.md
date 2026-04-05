@@ -31,7 +31,7 @@ Current mobile flow:
 
 1. Sign in or create account with Supabase Auth.
 2. Enter Canvas domain.
-3. Connect Canvas through browser-based OAuth.
+3. Connect Canvas through browser-based OAuth, or use student-mode personal token connect.
 4. Return to the app with the custom `studypilot://` redirect.
 5. Trigger first sync.
 6. Render the top 3 tasks, reminder-safe nudges, and override actions.
@@ -71,6 +71,7 @@ The mobile normalization layer lives in:
 Backend foundation lives under `supabase/` and includes:
 
 - Canvas OAuth start/callback
+- manual personal-token Canvas connect for students without admin-created Developer Keys
 - manual sync
 - scheduled sync
 - retry/backoff for Canvas rate limits and transient failures

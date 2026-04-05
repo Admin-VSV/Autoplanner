@@ -13,6 +13,7 @@ cmd /c npx supabase db push
 Write-Host 'Deploying edge functions...'
 cmd /c npx supabase functions deploy canvas-oauth-start
 cmd /c npx supabase functions deploy canvas-oauth-callback
+cmd /c npx supabase functions deploy canvas-token-connect
 cmd /c npx supabase functions deploy canvas-sync
 cmd /c npx supabase functions deploy scheduled-sync
 cmd /c npx supabase functions deploy reminder-dispatch

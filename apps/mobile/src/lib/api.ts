@@ -60,6 +60,34 @@ export async function connectCanvas(canvasDomain: string) {
   return await runManualSync();
 }
 
+export async function connectCanvasWithPersonalToken(
+  canvasDomain: string,
+  accessToken: string,
+) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    throw new Error("Sign in before connecting Canvas.");
+  }
+
+  const response = await fetch(`${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/canvas-token-connect`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ canvasDomain, accessToken }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+
+  return await runManualSync();
+}
+
 export async function runManualSync() {
   const {
     data: { session },
