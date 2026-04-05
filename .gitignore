@@ -2,4 +2,7 @@ node_modules/
 apps/mobile/node_modules/
 apps/mobile/.expo/
 apps/mobile/dist/
+apps/mobile/.env
+generated-secrets.txt
+supabase/.temp/
 .DS_Store

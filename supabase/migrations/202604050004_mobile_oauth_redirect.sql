@@ -1,6 +1,8 @@
 alter table public.canvas_oauth_states
   add column app_redirect_url text;
 
+drop function if exists public.consume_canvas_oauth_state(text);
+
 create or replace function public.consume_canvas_oauth_state(target_state text)
 returns table (
   state text,
