@@ -1,190 +1,552 @@
 import { StatusBar } from 'expo-status-bar';
+import { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
-const topTasks = [
-  {
-    id: '01',
-    title: 'Biology lab reflection',
-    meta: '12 min quick win',
-    reason: 'Easy completion, still worth 18 points',
-    tone: 'mint',
-  },
-  {
-    id: '02',
-    title: 'Algebra retake practice',
-    meta: 'Highest grade impact',
-    reason: 'Could move Algebra from 78 to 82',
-    tone: 'gold',
-  },
-  {
-    id: '03',
-    title: 'History source analysis',
-    meta: 'Due tomorrow at 8:00 AM',
-    reason: 'Urgent and still open for full credit',
-    tone: 'rose',
-  },
-] as const;
+import {
+  balancedStudentAssignments,
+  fixtureNow,
+  recentReminderHistory,
+} from './studypilot/fixtures';
+import { createStudyPilotSnapshot } from './studypilot/service';
+import type {
+  ManualOverrideState,
+  RankedAssignment,
+  StudyPilotAssignment,
+} from './studypilot/recommendation-engine';
 
-const classes = [
-  { name: 'Biology', grade: '82', note: '1 recoverable task', accent: '#2F7F6D' },
-  { name: 'Algebra', grade: '78', note: 'retake available', accent: '#C48A2C' },
-  { name: 'History', grade: '89', note: 'essay due tomorrow', accent: '#B85C52' },
-  { name: 'English', grade: '91', note: 'on track this week', accent: '#4D6BCB' },
-] as const;
+type Screen = 'onboarding' | 'connect' | 'dashboard' | 'settings';
+type SyncState = 'idle' | 'connecting' | 'syncing' | 'partial' | 'error';
 
-const timeline = [
-  { day: 'Mon', focus: 'Catch up one missing assignment', state: 'done' },
-  { day: 'Tue', focus: 'Protect upcoming deadlines', state: 'current' },
-  { day: 'Wed', focus: 'Finish the high-impact retake', state: 'upcoming' },
-  { day: 'Thu', focus: 'Leave room to get ahead', state: 'upcoming' },
-] as const;
+const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
+  ...assignment,
+}));
 
 export default function App() {
+  const [screen, setScreen] = useState<Screen>('onboarding');
+  const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
+  const [studentName, setStudentName] = useState('Vikram');
+  const [assignments, setAssignments] = useState<StudyPilotAssignment[]>([]);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>('idle');
+  const [syncMessage, setSyncMessage] = useState('');
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+
+  const snapshot = useMemo(
+    () =>
+      createStudyPilotSnapshot(assignments, {
+        now: fixtureNow,
+        lastSyncAt,
+        reminderHistory: recentReminderHistory,
+        dailyPushCount: 0,
+        maxDailyPushes: notificationsEnabled ? 2 : 0,
+      }),
+    [assignments, lastSyncAt, notificationsEnabled],
+  );
+
+  const selectedTask =
+    snapshot.topThree.find((task) => task.assignmentId === selectedTaskId) ?? null;
+
+  async function handleCanvasConnect() {
+    if (!canvasDomain.trim()) {
+      setSyncState('error');
+      setSyncMessage('Enter your Canvas domain first so we know where to connect.');
+      return;
+    }
+
+    setSyncState('connecting');
+    setSyncMessage('Opening Canvas and securing your connection...');
+    await delay(900);
+
+    setSyncState('syncing');
+    setSyncMessage('Syncing your classes and finding what matters first...');
+    await delay(1200);
+
+    setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
+    setLastSyncAt(fixtureNow.toISOString());
+    setSyncState('partial');
+    setSyncMessage(
+      'Most of your classes are ready. A few smaller details may still be syncing.',
+    );
+    setScreen('dashboard');
+  }
+
+  async function handleRefresh() {
+    setSyncState('syncing');
+    setSyncMessage('Refreshing Canvas so your top 3 stays trustworthy...');
+    await delay(900);
+    setLastSyncAt(fixtureNow.toISOString());
+    setSyncState('idle');
+    setSyncMessage('');
+  }
+
+  function updateOverride(assignmentId: string, override: ManualOverrideState) {
+    setAssignments((current) =>
+      current.map((assignment) =>
+        assignment.assignmentId === assignmentId
+          ? { ...assignment, manualOverrideState: override }
+          : assignment,
+      ),
+    );
+
+    setSelectedTaskId((current) => (current === assignmentId ? null : current));
+  }
+
+  if (screen === 'onboarding') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <OnboardingScreen
+          studentName={studentName}
+          onStudentNameChange={setStudentName}
+          onContinue={() => setScreen('connect')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'connect') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <ConnectCanvasScreen
+          studentName={studentName}
+          canvasDomain={canvasDomain}
+          syncState={syncState}
+          syncMessage={syncMessage}
+          onCanvasDomainChange={setCanvasDomain}
+          onBack={() => setScreen('onboarding')}
+          onConnect={handleCanvasConnect}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'settings') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <SettingsScreen
+          notificationsEnabled={notificationsEnabled}
+          canvasDomain={canvasDomain}
+          syncFreshness={snapshot.meta.syncFreshness}
+          lastSyncAt={lastSyncAt}
+          onNotificationsChange={setNotificationsEnabled}
+          onBack={() => setScreen('dashboard')}
+          onRefresh={handleRefresh}
+        />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <View style={styles.backgroundOrbTop} />
       <View style={styles.backgroundOrbBottom} />
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
-      >
-        <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.eyebrow}>StudyPilot</Text>
-            <Text style={styles.headerTitle}>Never miss what matters.</Text>
-          </View>
-
-          <View style={styles.profileBadge}>
-            <Text style={styles.profileBadgeText}>UI</Text>
-          </View>
-        </View>
-
-        <View style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroLabel}>
-              <Text style={styles.heroLabelText}>TODAY'S PLAN</Text>
-            </View>
-            <Text style={styles.heroDate}>Tuesday, April 5</Text>
-          </View>
-
-          <Text style={styles.heroTitle}>
-            Keep the cracks closed before they turn into panic.
-          </Text>
-          <Text style={styles.heroBody}>
-            You have three high-value tasks today. Finish the quick win first, then
-            take the biggest grade lift.
-          </Text>
-
-          <View style={styles.metricsRow}>
-            <MetricCard label="Priority tasks" value="3" detail="1 urgent" />
-            <MetricCard label="Recoverable work" value="2" detail="still open" />
-            <MetricCard label="Weekly score" value="82" detail="steady climb" />
-          </View>
-
-          <View style={styles.heroActions}>
-            <Pressable style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>Open today's top 3</Text>
-            </Pressable>
-            <Pressable style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonText}>Sync Canvas</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <SectionTitle
-          kicker="Daily Focus"
-          title="A calmer dashboard, not another homework dump"
-        />
-
-        <View style={styles.taskList}>
-          {topTasks.map((task) => (
-            <TaskCard key={task.id} {...task} />
-          ))}
-        </View>
-
-        <View style={styles.gradeLiftCard}>
-          <View>
-            <Text style={styles.gradeLiftEyebrow}>Grade lift insight</Text>
-            <Text style={styles.gradeLiftTitle}>
-              Algebra has the cleanest upside this week.
-            </Text>
-            <Text style={styles.gradeLiftBody}>
-              One retake and one homework recovery together matter more than four
-              smaller tasks in other classes.
-            </Text>
-          </View>
-          <Pressable style={styles.gradeLiftButton}>
-            <Text style={styles.gradeLiftButtonText}>View recovery path</Text>
-          </Pressable>
-        </View>
-
-        <SectionTitle
-          kicker="Classes"
-          title="Fast signals without making the screen noisy"
-        />
-
-        <View style={styles.classGrid}>
-          {classes.map((item) => (
-            <View key={item.name} style={styles.classCard}>
-              <View style={[styles.classAccent, { backgroundColor: item.accent }]} />
-              <Text style={styles.className}>{item.name}</Text>
-              <Text style={styles.classGrade}>{item.grade}%</Text>
-              <Text style={styles.classNote}>{item.note}</Text>
-            </View>
-          ))}
-        </View>
-
-        <SectionTitle
-          kicker="This Week"
-          title="The visual language stays warm, structured, and modern"
-        />
-
-        <View style={styles.timelineCard}>
-          {timeline.map((item, index) => (
-            <View
-              key={item.day}
-              style={[
-                styles.timelineRow,
-                index !== timeline.length - 1 && styles.timelineRowBorder,
-              ]}
-            >
-              <View style={styles.timelineDayWrap}>
-                <Text style={styles.timelineDay}>{item.day}</Text>
-              </View>
-              <View style={styles.timelineContent}>
-                <Text style={styles.timelineFocus}>{item.focus}</Text>
-                <Text
-                  style={[
-                    styles.timelineState,
-                    item.state === 'done' && styles.timelineDone,
-                    item.state === 'current' && styles.timelineCurrent,
-                  ]}
-                >
-                  {item.state}
-                </Text>
-              </View>
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+      <DashboardScreen
+        studentName={studentName}
+        snapshot={snapshot}
+        syncState={syncState}
+        syncMessage={syncMessage}
+        selectedTask={selectedTask}
+        onOpenTask={setSelectedTaskId}
+        onCloseTask={() => setSelectedTaskId(null)}
+        onDone={(assignmentId) => updateOverride(assignmentId, 'done')}
+        onSubmitted={(assignmentId) => updateOverride(assignmentId, 'already_submitted')}
+        onRefresh={handleRefresh}
+        onOpenSettings={() => setScreen('settings')}
+      />
     </SafeAreaView>
   );
 }
 
-function SectionTitle({ kicker, title }: { kicker: string; title: string }) {
+function OnboardingScreen({
+  studentName,
+  onStudentNameChange,
+  onContinue,
+}: {
+  studentName: string;
+  onStudentNameChange: (value: string) => void;
+  onContinue: () => void;
+}) {
   return (
-    <View style={styles.sectionHeader}>
-      <Text style={styles.sectionKicker}>{kicker}</Text>
-      <Text style={styles.sectionTitle}>{title}</Text>
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
+      <HeaderBadge label="StudyPilot" actionLabel="V1" />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>WELCOME</Text>
+        <Text style={styles.heroTitle}>Never miss important assignments again.</Text>
+        <Text style={styles.heroBody}>
+          StudyPilot turns Canvas into a calmer daily plan so students know what to
+          do first without digging through every class.
+        </Text>
+
+        <View style={styles.bulletList}>
+          <FeaturePill text="See the top 3 things to do today" />
+          <FeaturePill text="Catch missing work before it turns into panic" />
+          <FeaturePill text="Mark tasks done or already submitted instantly" />
+        </View>
+
+        <Text style={styles.inputLabel}>Student first name</Text>
+        <TextInput
+          value={studentName}
+          onChangeText={onStudentNameChange}
+          placeholder="Enter your first name"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+        />
+
+        <Pressable style={styles.primaryButton} onPress={onContinue}>
+          <Text style={styles.primaryButtonText}>Continue to Canvas setup</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+function ConnectCanvasScreen({
+  studentName,
+  canvasDomain,
+  syncState,
+  syncMessage,
+  onCanvasDomainChange,
+  onBack,
+  onConnect,
+}: {
+  studentName: string;
+  canvasDomain: string;
+  syncState: SyncState;
+  syncMessage: string;
+  onCanvasDomainChange: (value: string) => void;
+  onBack: () => void;
+  onConnect: () => void;
+}) {
+  const isBusy = syncState === 'connecting' || syncState === 'syncing';
+
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
+      <HeaderBadge label="Canvas Setup" actionLabel="Back" onPress={onBack} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>CONNECT CANVAS</Text>
+        <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s pull in your classes.</Text>
+        <Text style={styles.heroBody}>
+          Enter your school&apos;s Canvas domain. After that, StudyPilot can sync your
+          assignments and show what matters most today.
+        </Text>
+
+        <Text style={styles.inputLabel}>Canvas domain</Text>
+        <TextInput
+          value={canvasDomain}
+          onChangeText={onCanvasDomainChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="school.instructure.com"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
+        <View style={styles.lowStressCard}>
+          <Text style={styles.lowStressTitle}>What happens next</Text>
+          <Text style={styles.lowStressBody}>
+            1. You approve Canvas access. 2. We sync your classes. 3. You get a
+            clean top-3 dashboard instead of a giant homework pile.
+          </Text>
+        </View>
+
+        {syncMessage ? (
+          <StatusBanner
+            tone={
+              syncState === 'error'
+                ? 'warning'
+                : syncState === 'connecting' || syncState === 'syncing'
+                  ? 'info'
+                  : 'success'
+            }
+            text={syncMessage}
+          />
+        ) : null}
+
+        <Pressable
+          style={[styles.primaryButton, isBusy && styles.primaryButtonDisabled]}
+          onPress={onConnect}
+          disabled={isBusy}
+        >
+          <Text style={styles.primaryButtonText}>
+            {syncState === 'connecting'
+              ? 'Opening Canvas...'
+              : syncState === 'syncing'
+                ? 'Syncing classes...'
+                : 'Connect Canvas'}
+          </Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+function DashboardScreen({
+  studentName,
+  snapshot,
+  syncState,
+  syncMessage,
+  selectedTask,
+  onOpenTask,
+  onCloseTask,
+  onDone,
+  onSubmitted,
+  onRefresh,
+  onOpenSettings,
+}: {
+  studentName: string;
+  snapshot: ReturnType<typeof createStudyPilotSnapshot>;
+  syncState: SyncState;
+  syncMessage: string;
+  selectedTask: RankedAssignment | null;
+  onOpenTask: (assignmentId: string) => void;
+  onCloseTask: () => void;
+  onDone: (assignmentId: string) => void;
+  onSubmitted: (assignmentId: string) => void;
+  onRefresh: () => void;
+  onOpenSettings: () => void;
+}) {
+  const classes = buildClassSummary(snapshot.rankedAssignments);
+  const syncBanner = buildSyncBanner(snapshot.meta.syncFreshness, syncState, syncMessage);
+
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
+      <HeaderBadge label="Today" actionLabel="Settings" onPress={onOpenSettings} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>TOP 3 FOR {studentName.toUpperCase()}</Text>
+        <Text style={styles.heroTitle}>What matters today, without the panic.</Text>
+        <Text style={styles.heroBody}>
+          StudyPilot surfaces work that is urgent or meaningful so you can focus on
+          the next best move instead of guessing.
+        </Text>
+
+        <View style={styles.metricsRow}>
+          <MetricCard label="Top tasks" value={String(snapshot.topThree.length)} detail="for today" />
+          <MetricCard
+            label="Active work"
+            value={String(snapshot.meta.activeAssignmentCount)}
+            detail="still in play"
+          />
+          <MetricCard
+            label="Reminder room"
+            value={String(snapshot.reminders.length)}
+            detail={`${snapshot.meta.maxDailyPushes} daily max`}
+          />
+        </View>
+
+        <View style={styles.heroActions}>
+          <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+            <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
+          </Pressable>
+          <Pressable style={styles.secondaryButton} onPress={onOpenSettings}>
+            <Text style={styles.secondaryButtonText}>Settings</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {syncBanner ? <StatusBanner tone={syncBanner.tone} text={syncBanner.text} /> : null}
+
+      <SectionTitle kicker="Today" title="The top 3 tasks to protect your week" />
+
+      {snapshot.topThree.length > 0 ? (
+        <View style={styles.taskList}>
+          {snapshot.topThree.map((task, index) => (
+            <TaskCard
+              key={task.assignmentId}
+              rank={index + 1}
+              task={task}
+              onPress={() => onOpenTask(task.assignmentId)}
+              onDone={() => onDone(task.assignmentId)}
+              onSubmitted={() => onSubmitted(task.assignmentId)}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>
+            {snapshot.emptyState?.title ?? 'You are in good shape right now'}
+          </Text>
+          <Text style={styles.emptyBody}>
+            {snapshot.emptyState?.detail ??
+              'There is no strong assignment recommendation at the moment.'}
+          </Text>
+          <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+            <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {selectedTask ? (
+        <TaskDetailCard
+          task={selectedTask}
+          onClose={onCloseTask}
+          onDone={() => onDone(selectedTask.assignmentId)}
+          onSubmitted={() => onSubmitted(selectedTask.assignmentId)}
+        />
+      ) : null}
+
+      <SectionTitle kicker="Classes" title="Fast signals without the clutter" />
+
+      <View style={styles.classGrid}>
+        {classes.map((item) => (
+          <View key={item.name} style={styles.classCard}>
+            <View style={[styles.classAccent, { backgroundColor: item.accent }]} />
+            <Text style={styles.className}>{item.name}</Text>
+            <Text style={styles.classGrade}>{item.count}</Text>
+            <Text style={styles.classNote}>{item.note}</Text>
+          </View>
+        ))}
+      </View>
+
+      <SectionTitle kicker="Reminders" title="Useful nudges, not notification spam" />
+
+      <View style={styles.panelCard}>
+        {snapshot.reminders.length > 0 ? (
+          snapshot.reminders.map((reminder) => (
+            <View key={reminder.assignmentId} style={styles.reminderRow}>
+              <Text style={styles.reminderPriority}>{reminder.priority.toUpperCase()}</Text>
+              <Text style={styles.reminderCopy}>{reminder.message}</Text>
+            </View>
+          ))
+        ) : (
+          <Text style={styles.reminderEmpty}>
+            No reminder should fire right now. That keeps the app quiet until it can
+            be useful again.
+          </Text>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+function SettingsScreen({
+  notificationsEnabled,
+  canvasDomain,
+  syncFreshness,
+  lastSyncAt,
+  onNotificationsChange,
+  onBack,
+  onRefresh,
+}: {
+  notificationsEnabled: boolean;
+  canvasDomain: string;
+  syncFreshness: ReturnType<typeof createStudyPilotSnapshot>['meta']['syncFreshness'];
+  lastSyncAt: string | null;
+  onNotificationsChange: (value: boolean) => void;
+  onBack: () => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
+      <HeaderBadge label="Settings" actionLabel="Back" onPress={onBack} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>SETTINGS</Text>
+        <Text style={styles.heroTitle}>Keep the experience calm and trustworthy.</Text>
+        <Text style={styles.heroBody}>
+          The frontend role includes settings and reminders UI. This screen keeps
+          notifications understandable and sync status visible.
+        </Text>
+      </View>
+
+      <View style={styles.panelCard}>
+        <View style={styles.settingRow}>
+          <View style={styles.settingCopy}>
+            <Text style={styles.settingTitle}>Important reminders</Text>
+            <Text style={styles.settingDetail}>
+              Only send reminders when the recommendation engine says they are safe to
+              send.
+            </Text>
+          </View>
+          <Switch value={notificationsEnabled} onValueChange={onNotificationsChange} />
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Connected Canvas domain</Text>
+          <Text style={styles.settingDetail}>{canvasDomain}</Text>
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Sync freshness</Text>
+          <Text style={styles.settingDetail}>{describeFreshness(syncFreshness)}</Text>
+          <Text style={styles.settingDetail}>
+            {lastSyncAt ? `Last sync: ${formatTimestamp(lastSyncAt)}` : 'No sync yet'}
+          </Text>
+        </View>
+      </View>
+
+      <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+        <Text style={styles.primaryButtonText}>Refresh Canvas now</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function HeaderBadge({
+  label,
+  actionLabel,
+  onPress,
+}: {
+  label: string;
+  actionLabel: string;
+  onPress?: () => void;
+}) {
+  return (
+    <View style={styles.headerRow}>
+      <View>
+        <Text style={styles.eyebrow}>{label}</Text>
+      </View>
+
+      <Pressable style={styles.profileBadge} onPress={onPress}>
+        <Text style={styles.profileBadgeText}>{actionLabel}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function FeaturePill({ text }: { text: string }) {
+  return (
+    <View style={styles.featurePill}>
+      <Text style={styles.featurePillText}>{text}</Text>
     </View>
   );
 }
@@ -207,58 +569,265 @@ function MetricCard({
   );
 }
 
-function TaskCard({
-  id,
-  title,
-  meta,
-  reason,
+function SectionTitle({ kicker, title }: { kicker: string; title: string }) {
+  return (
+    <View style={styles.sectionHeader}>
+      <Text style={styles.sectionKicker}>{kicker}</Text>
+      <Text style={styles.sectionTitle}>{title}</Text>
+    </View>
+  );
+}
+
+function StatusBanner({
   tone,
+  text,
 }: {
-  id: string;
-  title: string;
-  meta: string;
-  reason: string;
-  tone: 'mint' | 'gold' | 'rose';
+  tone: 'info' | 'warning' | 'success';
+  text: string;
 }) {
   return (
-    <View style={styles.taskCard}>
-      <View style={[styles.taskNumber, toneStyles[tone].number]}>
-        <Text style={[styles.taskNumberText, toneStyles[tone].numberText]}>{id}</Text>
+    <View
+      style={[
+        styles.banner,
+        tone === 'info' && styles.bannerInfo,
+        tone === 'warning' && styles.bannerWarning,
+        tone === 'success' && styles.bannerSuccess,
+      ]}
+    >
+      {(tone === 'info' || tone === 'warning') && (
+        <ActivityIndicator
+          size="small"
+          color={tone === 'warning' ? '#8A5B22' : '#30524B'}
+        />
+      )}
+      <Text
+        style={[
+          styles.bannerText,
+          tone === 'warning' && styles.bannerTextWarning,
+          tone === 'success' && styles.bannerTextSuccess,
+        ]}
+      >
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+function TaskCard({
+  rank,
+  task,
+  onPress,
+  onDone,
+  onSubmitted,
+}: {
+  rank: number;
+  task: RankedAssignment;
+  onPress: () => void;
+  onDone: () => void;
+  onSubmitted: () => void;
+}) {
+  return (
+    <Pressable style={styles.taskCard} onPress={onPress}>
+      <View style={[styles.taskNumber, toneForBucket(task.bucket).number]}>
+        <Text style={[styles.taskNumberText, toneForBucket(task.bucket).numberText]}>
+          {String(rank).padStart(2, '0')}
+        </Text>
       </View>
 
       <View style={styles.taskCopy}>
-        <Text style={styles.taskMeta}>{meta}</Text>
-        <Text style={styles.taskTitle}>{title}</Text>
-        <Text style={styles.taskReason}>{reason}</Text>
+        <Text style={styles.taskMeta}>
+          {task.courseName} | {formatBucket(task.bucket)}
+        </Text>
+        <Text style={styles.taskTitle}>{task.title}</Text>
+        <Text style={styles.taskReason}>{task.explanation}</Text>
+        <Text style={styles.taskSubReason}>
+          {formatAssignmentState(task.assignmentState)} | score {task.importanceScore}
+        </Text>
+
+        <View style={styles.taskButtons}>
+          <Pressable style={styles.mutedButton} onPress={onDone}>
+            <Text style={styles.mutedButtonText}>Mark done</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.mutedButton, styles.mutedButtonAlt]}
+            onPress={onSubmitted}
+          >
+            <Text style={styles.mutedButtonText}>Already submitted</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function TaskDetailCard({
+  task,
+  onClose,
+  onDone,
+  onSubmitted,
+}: {
+  task: RankedAssignment;
+  onClose: () => void;
+  onDone: () => void;
+  onSubmitted: () => void;
+}) {
+  return (
+    <View style={styles.detailCard}>
+      <View style={styles.detailHeader}>
+        <View>
+          <Text style={styles.detailEyebrow}>Task detail</Text>
+          <Text style={styles.detailTitle}>{task.title}</Text>
+        </View>
+        <Pressable style={styles.detailCloseButton} onPress={onClose}>
+          <Text style={styles.detailCloseText}>Close</Text>
+        </Pressable>
       </View>
 
-      <Pressable style={[styles.taskAction, toneStyles[tone].action]}>
-        <Text style={[styles.taskActionText, toneStyles[tone].actionText]}>
-          Open
-        </Text>
-      </Pressable>
+      <Text style={styles.detailBody}>{task.explanation}</Text>
+      <Text style={styles.detailSubBody}>
+        Course: {task.courseName} | Bucket: {formatBucket(task.bucket)} | State:{' '}
+        {formatAssignmentState(task.assignmentState)}
+      </Text>
+
+      <View style={styles.taskButtons}>
+        <Pressable style={styles.primaryButtonTight} onPress={onDone}>
+          <Text style={styles.primaryButtonText}>Mark done</Text>
+        </Pressable>
+        <Pressable style={styles.secondaryButtonTight} onPress={onSubmitted}>
+          <Text style={styles.secondaryButtonText}>Already submitted</Text>
+        </Pressable>
+      </View>
     </View>
   );
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function formatBucket(bucket: RankedAssignment['bucket']) {
+  return bucket.replace(/_/g, ' ');
+}
+
+function formatAssignmentState(state: RankedAssignment['assignmentState']) {
+  return state.replace(/_/g, ' ');
+}
+
+function toneForBucket(bucket: RankedAssignment['bucket']) {
+  if (bucket === 'quick_win') {
+    return toneStyles.mint;
+  }
+
+  if (bucket === 'grade_boost') {
+    return toneStyles.gold;
+  }
+
+  return toneStyles.rose;
+}
+
+function buildClassSummary(assignments: RankedAssignment[]) {
+  const palette = ['#2F7F6D', '#C48A2C', '#B85C52', '#4D6BCB', '#7C5DA6'];
+  const map = new Map<
+    string,
+    { name: string; count: string; note: string; accent: string }
+  >();
+
+  assignments.forEach((assignment, index) => {
+    if (!map.has(assignment.courseId)) {
+      map.set(assignment.courseId, {
+        name: assignment.courseName,
+        count: '0 active',
+        note: assignment.explanation,
+        accent: palette[index % palette.length],
+      });
+    }
+
+    const item = map.get(assignment.courseId);
+    if (item) {
+      const currentCount = Number(item.count.split(' ')[0]);
+      item.count = `${currentCount + 1} active`;
+    }
+  });
+
+  return Array.from(map.values());
+}
+
+function buildSyncBanner(
+  freshness: ReturnType<typeof createStudyPilotSnapshot>['meta']['syncFreshness'],
+  syncState: SyncState,
+  syncMessage: string,
+) {
+  if (syncState === 'connecting' || syncState === 'syncing') {
+    return { tone: 'info' as const, text: syncMessage };
+  }
+
+  if (syncState === 'partial') {
+    return {
+      tone: 'warning' as const,
+      text:
+        syncMessage ||
+        'Most of your classes are ready. A few items are still syncing in the background.',
+    };
+  }
+
+  if (syncState === 'error') {
+    return {
+      tone: 'warning' as const,
+      text: syncMessage || 'Canvas needs attention before recommendations can be trusted.',
+    };
+  }
+
+  if (freshness === 'warning') {
+    return {
+      tone: 'info' as const,
+      text: 'Your last sync is getting old. Refresh soon to keep recommendations accurate.',
+    };
+  }
+
+  if (freshness === 'stale' || freshness === 'very_stale') {
+    return {
+      tone: 'warning' as const,
+      text: 'These recommendations may be outdated. Refresh Canvas before relying on them.',
+    };
+  }
+
+  return null;
+}
+
+function describeFreshness(
+  freshness: ReturnType<typeof createStudyPilotSnapshot>['meta']['syncFreshness'],
+) {
+  if (freshness === 'fresh') {
+    return 'Fresh and safe to trust';
+  }
+
+  if (freshness === 'warning') {
+    return 'A little old, but still usable';
+  }
+
+  if (freshness === 'stale') {
+    return 'Stale. Refresh before trusting everything';
+  }
+
+  return 'Very stale. Refresh before acting';
+}
+
+function formatTimestamp(timestamp: string) {
+  return new Date(timestamp).toLocaleString();
 }
 
 const toneStyles = {
   mint: StyleSheet.create({
     number: { backgroundColor: '#DDF5EE' },
     numberText: { color: '#206856' },
-    action: { backgroundColor: '#EAF8F3' },
-    actionText: { color: '#1E6B57' },
   }),
   gold: StyleSheet.create({
     number: { backgroundColor: '#F8ECD4' },
     numberText: { color: '#8B601D' },
-    action: { backgroundColor: '#FFF5E5' },
-    actionText: { color: '#855A18' },
   }),
   rose: StyleSheet.create({
     number: { backgroundColor: '#F7E0DA' },
     numberText: { color: '#9B4A43' },
-    action: { backgroundColor: '#FDEEEB' },
-    actionText: { color: '#95433C' },
   }),
 };
 
@@ -304,18 +873,11 @@ const styles = StyleSheet.create({
     color: '#7C6A58',
     fontFamily: 'Georgia',
   },
-  headerTitle: {
-    marginTop: 4,
-    fontSize: 30,
-    lineHeight: 34,
-    color: '#1F2A24',
-    fontFamily: 'Georgia',
-    maxWidth: 240,
-  },
   profileBadge: {
-    width: 48,
+    minWidth: 64,
     height: 48,
     borderRadius: 24,
+    paddingHorizontal: 14,
     backgroundColor: '#21352C',
     alignItems: 'center',
     justifyContent: 'center',
@@ -327,7 +889,7 @@ const styles = StyleSheet.create({
   },
   profileBadgeText: {
     color: '#F8F1E8',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '700',
   },
   heroCard: {
@@ -342,30 +904,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 4,
   },
-  heroTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-  },
-  heroLabel: {
-    backgroundColor: '#21352C',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  heroLabelText: {
-    color: '#F8F1E8',
-    fontSize: 11,
-    letterSpacing: 1.1,
-    fontWeight: '700',
-  },
-  heroDate: {
-    color: '#877664',
-    fontSize: 13,
-  },
   heroTitle: {
-    marginTop: 18,
+    marginTop: 8,
     color: '#162019',
     fontSize: 30,
     lineHeight: 36,
@@ -376,7 +916,101 @@ const styles = StyleSheet.create({
     color: '#5B5145',
     fontSize: 15,
     lineHeight: 24,
-    maxWidth: 320,
+  },
+  bulletList: {
+    marginTop: 18,
+    gap: 10,
+  },
+  featurePill: {
+    backgroundColor: '#F2E9DD',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  featurePillText: {
+    color: '#4E4133',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  inputLabel: {
+    marginTop: 18,
+    color: '#6B5A4A',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  input: {
+    marginTop: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#DDCFBE',
+    backgroundColor: '#FFFDF8',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    color: '#1F2A24',
+    fontSize: 15,
+  },
+  lowStressCard: {
+    marginTop: 18,
+    backgroundColor: '#F3ECE2',
+    borderRadius: 18,
+    padding: 16,
+    gap: 6,
+  },
+  lowStressTitle: {
+    color: '#2B3B33',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  lowStressBody: {
+    color: '#625547',
+    fontSize: 14,
+    lineHeight: 22,
+  },
+  primaryButton: {
+    marginTop: 18,
+    backgroundColor: '#21352C',
+    borderRadius: 16,
+    paddingVertical: 15,
+    alignItems: 'center',
+  },
+  primaryButtonInline: {
+    flex: 1,
+    backgroundColor: '#21352C',
+    borderRadius: 16,
+    paddingVertical: 15,
+    alignItems: 'center',
+  },
+  primaryButtonDisabled: {
+    opacity: 0.7,
+  },
+  primaryButtonTight: {
+    backgroundColor: '#21352C',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  primaryButtonText: {
+    color: '#F9F3EA',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  secondaryButton: {
+    backgroundColor: '#EFE4D5',
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    justifyContent: 'center',
+  },
+  secondaryButtonTight: {
+    backgroundColor: '#EFE4D5',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  secondaryButtonText: {
+    color: '#5C4D3F',
+    fontSize: 14,
+    fontWeight: '600',
   },
   metricsRow: {
     marginTop: 22,
@@ -410,28 +1044,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  primaryButton: {
-    flex: 1,
-    backgroundColor: '#21352C',
-    borderRadius: 16,
-    paddingVertical: 15,
+  banner: {
+    marginTop: 2,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
-  primaryButtonText: {
-    color: '#F9F3EA',
+  bannerInfo: {
+    backgroundColor: '#E5F0EC',
+  },
+  bannerWarning: {
+    backgroundColor: '#F7E8D5',
+  },
+  bannerSuccess: {
+    backgroundColor: '#E2F4EC',
+  },
+  bannerText: {
+    flex: 1,
+    color: '#30524B',
     fontSize: 14,
-    fontWeight: '700',
-  },
-  secondaryButton: {
-    backgroundColor: '#EFE4D5',
-    borderRadius: 16,
-    paddingHorizontal: 18,
-    justifyContent: 'center',
-  },
-  secondaryButtonText: {
-    color: '#5C4D3F',
-    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '600',
+  },
+  bannerTextWarning: {
+    color: '#8A5B22',
+  },
+  bannerTextSuccess: {
+    color: '#2C6A53',
   },
   sectionHeader: {
     marginTop: 10,
@@ -461,7 +1103,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E7DDCF',
     flexDirection: 'row',
-    alignItems: 'center',
     gap: 14,
   },
   taskNumber: {
@@ -477,7 +1118,7 @@ const styles = StyleSheet.create({
   },
   taskCopy: {
     flex: 1,
-    gap: 4,
+    gap: 5,
   },
   taskMeta: {
     color: '#6F6152',
@@ -496,55 +1137,97 @@ const styles = StyleSheet.create({
     color: '#645749',
     fontSize: 13,
     lineHeight: 19,
-    maxWidth: 190,
   },
-  taskAction: {
+  taskSubReason: {
+    color: '#897664',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  taskButtons: {
+    marginTop: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  mutedButton: {
+    backgroundColor: '#EAF1ED',
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  taskActionText: {
-    fontSize: 13,
+  mutedButtonAlt: {
+    backgroundColor: '#F2EAE0',
+  },
+  mutedButtonText: {
+    color: '#30453B',
+    fontSize: 12,
     fontWeight: '700',
   },
-  gradeLiftCard: {
+  emptyCard: {
+    backgroundColor: '#FCFAF6',
+    borderRadius: 24,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: '#E7DDCF',
+    gap: 10,
+  },
+  emptyTitle: {
+    color: '#17211B',
+    fontSize: 24,
+    lineHeight: 30,
+    fontFamily: 'Georgia',
+  },
+  emptyBody: {
+    color: '#645749',
+    fontSize: 15,
+    lineHeight: 23,
+  },
+  detailCard: {
     backgroundColor: '#21352C',
     borderRadius: 28,
     padding: 22,
-    gap: 16,
+    gap: 14,
   },
-  gradeLiftEyebrow: {
+  detailHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  detailEyebrow: {
     color: '#D5E6DD',
     fontSize: 12,
     letterSpacing: 1.1,
     textTransform: 'uppercase',
     fontWeight: '700',
   },
-  gradeLiftTitle: {
-    marginTop: 8,
+  detailTitle: {
+    marginTop: 6,
     color: '#FBF6EE',
-    fontSize: 27,
-    lineHeight: 33,
+    fontSize: 24,
+    lineHeight: 30,
     fontFamily: 'Georgia',
-    maxWidth: 280,
+    maxWidth: 250,
   },
-  gradeLiftBody: {
-    marginTop: 10,
-    color: '#D9D1C5',
+  detailBody: {
+    color: '#F2EBDF',
     fontSize: 15,
     lineHeight: 23,
-    maxWidth: 300,
   },
-  gradeLiftButton: {
+  detailSubBody: {
+    color: '#D9D1C5',
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  detailCloseButton: {
+    backgroundColor: '#2A4339',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     alignSelf: 'flex-start',
-    backgroundColor: '#E7D1A7',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
   },
-  gradeLiftButtonText: {
-    color: '#3F3222',
-    fontSize: 14,
+  detailCloseText: {
+    color: '#F2EBDF',
+    fontSize: 12,
     fontWeight: '700',
   },
   classGrid: {
@@ -575,7 +1258,7 @@ const styles = StyleSheet.create({
   },
   classGrade: {
     color: '#17211B',
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: '800',
   },
   classNote: {
@@ -583,62 +1266,62 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
-  timelineCard: {
+  panelCard: {
     backgroundColor: '#FCFAF6',
-    borderRadius: 28,
+    borderRadius: 24,
+    padding: 18,
     borderWidth: 1,
     borderColor: '#E7DDCF',
-    overflow: 'hidden',
-  },
-  timelineRow: {
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  timelineRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEE4D7',
-  },
-  timelineDayWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: '#F1E7DA',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  timelineDay: {
-    color: '#534536',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  timelineContent: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     gap: 12,
   },
-  timelineFocus: {
+  reminderRow: {
+    backgroundColor: '#F3ECE2',
+    borderRadius: 18,
+    padding: 14,
+    gap: 4,
+  },
+  reminderPriority: {
+    color: '#8A5B22',
+    fontSize: 11,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    fontWeight: '800',
+  },
+  reminderCopy: {
+    color: '#43382E',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  reminderEmpty: {
+    color: '#645749',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 16,
+    alignItems: 'center',
+  },
+  settingRowStack: {
+    gap: 6,
+  },
+  settingCopy: {
     flex: 1,
+    gap: 6,
+  },
+  settingTitle: {
     color: '#1C251F',
     fontSize: 15,
+    fontWeight: '700',
+  },
+  settingDetail: {
+    color: '#645749',
+    fontSize: 14,
     lineHeight: 21,
-    fontWeight: '600',
   },
-  timelineState: {
-    color: '#7C6A58',
-    fontSize: 13,
-    textTransform: 'capitalize',
-  },
-  timelineDone: {
-    color: '#2E7A69',
-    fontWeight: '700',
-  },
-  timelineCurrent: {
-    color: '#B36B37',
-    fontWeight: '700',
+  settingDivider: {
+    height: 1,
+    backgroundColor: '#EEE4D7',
   },
 });

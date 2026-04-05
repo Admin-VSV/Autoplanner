@@ -1,0 +1,21 @@
+name: Scheduled Sync
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  scheduled-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call scheduled sync
+        env:
+          SCHEDULED_SYNC_URL: ${{ secrets.SCHEDULED_SYNC_URL }}
+          SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
+        run: |
+          curl --fail --show-error --silent \
+            -X POST "$SCHEDULED_SYNC_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-sync-secret: $SYNC_CRON_SECRET" \
+            -d '{"limitCount":10}'

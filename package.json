@@ -1,12 +1,19 @@
 {
   "name": "studyplanner",
   "version": "1.0.0",
+  "private": true,
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "supabase:login": "npx supabase login",
+    "supabase:link": "npx supabase link --project-ref %SUPABASE_PROJECT_REF%",
+    "supabase:push": "npx supabase db push",
+    "supabase:deploy:functions": "npx supabase functions deploy canvas-oauth-start canvas-oauth-callback canvas-sync scheduled-sync",
+    "supabase:deploy": "powershell -ExecutionPolicy Bypass -File .\\scripts\\deploy-supabase.ps1",
+    "test:backend": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
   },
   "dependencies": {
     "expo": "~54.0.33",
@@ -19,6 +26,5 @@
   "devDependencies": {
     "@types/react": "~19.1.0",
     "typescript": "~5.9.2"
-  },
-  "private": true
+  }
 }
