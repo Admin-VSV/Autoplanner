@@ -319,13 +319,14 @@ function unescapeIcsValue(value: string): string {
 }
 
 function toCalendarAssignment(event: Record<string, string>, index: number): StudyPilotAssignment | null {
-  const title = event.SUMMARY?.trim();
-  if (!title) {
+  const summary = event.SUMMARY?.trim();
+  if (!summary) {
     return null;
   }
 
+  const parsedSummary = parseCanvasSummary(summary);
   const dueAt = parseCalendarDate(event.DTSTART ?? event.DUE ?? event.DTEND ?? null);
-  const courseName = inferCourseName(event, title);
+  const courseName = inferCourseName(event, parsedSummary.courseName, summary);
   const description = [
     event.DESCRIPTION ?? "",
     event["X-ALT-DESC"] ?? "",
@@ -333,13 +334,14 @@ function toCalendarAssignment(event: Record<string, string>, index: number): Stu
   ].join("\n");
   const pointsPossible = inferPoints(description);
   const missing = /missing|late/i.test(description);
-  const uid = event.UID?.trim() || `${slugify(title)}-${index}`;
+  const uid = inferAssignmentId(event.UID?.trim(), summary, index);
+  const courseId = inferCourseId(event.URL ?? null, courseName);
 
   return {
-    assignmentId: `calendar-${uid}`,
-    courseId: toCourseId(courseName),
+    assignmentId: uid,
+    courseId,
     courseName,
-    title,
+    title: parsedSummary.title,
     dueAt,
     pointsPossible,
     submissionState: missing ? "missing" : "not_submitted",
@@ -384,7 +386,15 @@ function parseCalendarDate(rawValue: string | null): string | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-function inferCourseName(event: Record<string, string>, title: string): string {
+function inferCourseName(
+  event: Record<string, string>,
+  summaryCourseName: string | null,
+  summary: string,
+): string {
+  if (summaryCourseName) {
+    return summaryCourseName;
+  }
+
   const categories = event.CATEGORIES?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
   if (categories.length > 0) {
     return categories[0];
@@ -401,7 +411,7 @@ function inferCourseName(event: Record<string, string>, title: string): string {
     return contextMatch[1].trim();
   }
 
-  const titleMatch = title.match(/^([^:|-]{2,40})[:|-]\s+.+$/);
+  const titleMatch = summary.match(/^([^:|-]{2,40})[:|-]\s+.+$/);
   if (titleMatch?.[1]) {
     return titleMatch[1].trim();
   }
@@ -486,4 +496,37 @@ function slugify(value: string): string {
 
 function isLikelyUrl(value: string): boolean {
   return /^https?:\/\//i.test(value);
+}
+
+function parseCanvasSummary(summary: string): { title: string; courseName: string | null } {
+  const match = summary.match(/^(.*?)\s+\[([^\[\]]+)\s+\[[^\]]+\]\]$/);
+  if (!match) {
+    return {
+      title: summary,
+      courseName: null,
+    };
+  }
+
+  return {
+    title: match[1].trim(),
+    courseName: match[2].trim(),
+  };
+}
+
+function inferAssignmentId(uid: string | undefined, summary: string, index: number): string {
+  const assignmentMatch = uid?.match(/event-assignment-(\d+)/i);
+  if (assignmentMatch?.[1]) {
+    return `calendar-assignment-${assignmentMatch[1]}`;
+  }
+
+  return `calendar-${slugify(summary)}-${index}`;
+}
+
+function inferCourseId(url: string | null, courseName: string): string {
+  const courseMatch = url?.match(/include_contexts=course_(\d+)/i);
+  if (courseMatch?.[1]) {
+    return `canvas-course-${courseMatch[1]}`;
+  }
+
+  return toCourseId(courseName);
 }
