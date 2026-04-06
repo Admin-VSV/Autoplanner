@@ -95,6 +95,16 @@ export interface RankedAssignment extends StudyPilotAssignment {
   syncFreshness: "fresh" | "warning" | "stale" | "very_stale";
 }
 
+export interface RecommendationDetails {
+  assignmentState: AssignmentState;
+  dueInHours: number | null;
+  bucket: RecommendationBucket;
+  reasons: RecommendationReason[];
+  explanation: string;
+  scoreBreakdown: ScoreBreakdown;
+  syncFreshness: RankedAssignment["syncFreshness"];
+}
+
 export interface ReminderCandidate {
   assignmentId: string;
   courseId: string;
@@ -243,6 +253,31 @@ function buildRankedAssignment(
     return null;
   }
 
+  const recommendation = computeRecommendationDetails(assignment, context, now);
+
+  return {
+    ...assignment,
+    manualOverrideState: assignment.manualOverrideState ?? null,
+    isLocked: assignment.isLocked ?? false,
+    isArchivedCourse: assignment.isArchivedCourse ?? false,
+    missing: assignment.missing ?? false,
+    assignmentState: recommendation.assignmentState,
+    dueInHours: recommendation.dueInHours,
+    importanceScore: recommendation.scoreBreakdown.total,
+    bucket: recommendation.bucket,
+    reasons: recommendation.reasons,
+    explanation: recommendation.explanation,
+    scoreBreakdown: recommendation.scoreBreakdown,
+    syncFreshness: recommendation.syncFreshness,
+  };
+}
+
+export function computeRecommendationDetails(
+  assignment: StudyPilotAssignment,
+  context: RecommendationContext = {},
+  now = context.now ?? new Date(),
+): RecommendationDetails {
+  const assignmentState = classifyAssignmentState(assignment, now);
   const dueInHours = getDueInHours(assignment.dueAt, now);
   const scoreBreakdown = scoreAssignment(
     assignment,
@@ -251,23 +286,18 @@ function buildRankedAssignment(
     context.courseHistory?.[assignment.courseId],
   );
   const bucket = classifyBucket(scoreBreakdown, assignmentState, dueInHours);
+  const syncFreshness = getSyncFreshness(context.lastSyncAt, now);
   const reasons = buildReasons(assignment, assignmentState, dueInHours, scoreBreakdown);
-  const explanation = buildExplanation(reasons, getSyncFreshness(context.lastSyncAt, now));
+  const explanation = buildExplanation(reasons, syncFreshness);
 
   return {
-    ...assignment,
-    manualOverrideState: assignment.manualOverrideState ?? null,
-    isLocked: assignment.isLocked ?? false,
-    isArchivedCourse: assignment.isArchivedCourse ?? false,
-    missing: assignment.missing ?? false,
     assignmentState,
     dueInHours,
-    importanceScore: scoreBreakdown.total,
     bucket,
     reasons,
     explanation,
     scoreBreakdown,
-    syncFreshness: getSyncFreshness(context.lastSyncAt, now),
+    syncFreshness,
   };
 }
 
@@ -472,7 +502,7 @@ function getCourseGuardrail(courseHistory?: CourseHistory): number {
   return 0;
 }
 
-function classifyBucket(
+export function classifyBucket(
   scoreBreakdown: ScoreBreakdown,
   assignmentState: AssignmentState,
   dueInHours: number | null,
@@ -500,7 +530,7 @@ function classifyBucket(
   return "general";
 }
 
-function buildReasons(
+export function buildReasons(
   assignment: StudyPilotAssignment,
   assignmentState: AssignmentState,
   dueInHours: number | null,
@@ -537,7 +567,7 @@ function buildReasons(
   return reasons.slice(0, 2);
 }
 
-function buildExplanation(
+export function buildExplanation(
   reasons: RecommendationReason[],
   syncFreshness: RankedAssignment["syncFreshness"],
 ): string {
@@ -708,7 +738,7 @@ function dedupeAssignments(assignments: RankedAssignment[]): RankedAssignment[] 
   return deduped;
 }
 
-function getDueInHours(dueAt: string | null, now: Date): number | null {
+export function getDueInHours(dueAt: string | null, now: Date): number | null {
   if (!dueAt) {
     return null;
   }

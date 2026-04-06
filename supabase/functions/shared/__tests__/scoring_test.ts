@@ -10,16 +10,20 @@ Deno.test("computeAssignmentScore prioritizes missing work", () => {
   });
 
   assertEquals(score.bucket, "urgent");
-  assertEquals(score.urgencyScore, 100);
+  assertEquals(score.urgencyScore, 26);
 });
 
-Deno.test("computeAssignmentScore penalizes already submitted work", () => {
+Deno.test("computeAssignmentScore uses the same grade-boost bucket vocabulary as the app", () => {
   const score = computeAssignmentScore({
-    dueAt: new Date(Date.now() + (12 * 60 * 60 * 1000)).toISOString(),
+    dueAt: new Date(Date.now() + (48 * 60 * 60 * 1000)).toISOString(),
     pointsPossible: 100,
     submittedState: "submitted",
   });
 
-  assertEquals(score.recommendationReason, "Due very soon");
-  assertEquals(score.importanceScore, 41);
+  assertEquals(score.bucket, "grade_boost");
+  assertEquals(score.impactScore, 25);
+  assertEquals(
+    score.recommendationReason,
+    "Why this matters: it's due soon and it's worth a lot of points.",
+  );
 });

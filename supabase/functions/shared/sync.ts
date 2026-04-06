@@ -172,6 +172,7 @@ export async function runCanvasSyncForConnection(params: {
           );
 
           const score = computeAssignmentScore({
+            title: assignment.name,
             dueAt: assignment.due_at ?? null,
             pointsPossible: assignment.points_possible ?? null,
             missing: submission.missing ?? false,

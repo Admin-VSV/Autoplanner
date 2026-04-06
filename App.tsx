@@ -14,7 +14,6 @@ import {
 
 import {
   balancedStudentAssignments,
-  fixtureNow,
   recentReminderHistory,
 } from './studypilot/fixtures';
 import { createStudyPilotSnapshot } from './studypilot/service';
@@ -42,17 +41,17 @@ export default function App() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
-  const snapshot = useMemo(
-    () =>
-      createStudyPilotSnapshot(assignments, {
-        now: fixtureNow,
-        lastSyncAt,
-        reminderHistory: recentReminderHistory,
-        dailyPushCount: 0,
-        maxDailyPushes: notificationsEnabled ? 2 : 0,
-      }),
-    [assignments, lastSyncAt, notificationsEnabled],
-  );
+  const snapshot = useMemo(() => {
+    const now = new Date();
+
+    return createStudyPilotSnapshot(assignments, {
+      now,
+      lastSyncAt,
+      reminderHistory: recentReminderHistory,
+      dailyPushCount: 0,
+      maxDailyPushes: notificationsEnabled ? 2 : 0,
+    });
+  }, [assignments, lastSyncAt, notificationsEnabled]);
 
   const selectedTask =
     snapshot.topThree.find((task) => task.assignmentId === selectedTaskId) ?? null;
@@ -73,7 +72,7 @@ export default function App() {
     await delay(1200);
 
     setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
-    setLastSyncAt(fixtureNow.toISOString());
+    setLastSyncAt(new Date().toISOString());
     setSyncState('partial');
     setSyncMessage(
       'Most of your classes are ready. A few smaller details may still be syncing.',
@@ -85,7 +84,7 @@ export default function App() {
     setSyncState('syncing');
     setSyncMessage('Refreshing Canvas so your top 3 stays trustworthy...');
     await delay(900);
-    setLastSyncAt(fixtureNow.toISOString());
+    setLastSyncAt(new Date().toISOString());
     setSyncState('idle');
     setSyncMessage('');
   }
