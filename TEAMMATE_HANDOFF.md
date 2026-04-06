@@ -1,8 +1,8 @@
-# StudyPilot Teammate Handoff
+# StudyPlanner Teammate Handoff
 
 ## What This Product Is
 
-StudyPilot is a student app designed to help middle school and high school students avoid missing important assignments.
+StudyPlanner is a student app designed to help middle school and high school students avoid missing important assignments.
 
 The core idea is simple:
 
@@ -106,7 +106,7 @@ These may come later, but they should not block the first version.
 
 ## Product Summary In One Sentence
 
-StudyPilot is a Canvas companion app that tells students the top 3 important things to do today so they never miss important assignments again.
+StudyPlanner is a Canvas companion app that tells students the top 3 important things to do today so they never miss important assignments again.
 
 ## Team Roles
 

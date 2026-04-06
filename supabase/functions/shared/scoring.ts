@@ -1,8 +1,8 @@
 import {
   computeRecommendationDetails,
   type SubmissionState,
-  type StudyPilotAssignment,
-} from "../../../studypilot/recommendation-engine.ts";
+  type StudyPlannerAssignment,
+} from "../../../studyplanner/recommendation-engine.ts";
 
 export type AssignmentScoreInput = {
   title?: string | null;
@@ -34,7 +34,7 @@ function normalizeSubmissionState(submittedState?: string | null): SubmissionSta
 }
 
 export function computeAssignmentScore(input: AssignmentScoreInput): AssignmentScore {
-  const assignment: StudyPilotAssignment = {
+  const assignment: StudyPlannerAssignment = {
     assignmentId: "scoring-preview",
     courseId: "course-preview",
     courseName: "Course",

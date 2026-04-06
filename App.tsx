@@ -15,13 +15,13 @@ import {
 import {
   balancedStudentAssignments,
   recentReminderHistory,
-} from './studypilot/fixtures';
-import { createStudyPilotSnapshot } from './studypilot/service';
+} from './studyplanner/fixtures';
+import { createStudyPlannerSnapshot } from './studyplanner/service';
 import type {
   ManualOverrideState,
   RankedAssignment,
-  StudyPilotAssignment,
-} from './studypilot/recommendation-engine';
+  StudyPlannerAssignment,
+} from './studyplanner/recommendation-engine';
 
 type Screen = 'onboarding' | 'connect' | 'dashboard' | 'settings';
 type SyncState = 'idle' | 'connecting' | 'syncing' | 'partial' | 'error';
@@ -34,7 +34,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
   const [studentName, setStudentName] = useState('Vikram');
-  const [assignments, setAssignments] = useState<StudyPilotAssignment[]>([]);
+  const [assignments, setAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>('idle');
   const [syncMessage, setSyncMessage] = useState('');
@@ -44,7 +44,7 @@ export default function App() {
   const snapshot = useMemo(() => {
     const now = new Date();
 
-    return createStudyPilotSnapshot(assignments, {
+    return createStudyPlannerSnapshot(assignments, {
       now,
       lastSyncAt,
       reminderHistory: recentReminderHistory,
@@ -190,13 +190,13 @@ function OnboardingScreen({
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.content}
     >
-      <HeaderBadge label="StudyPilot" actionLabel="V1" />
+      <HeaderBadge label="StudyPlanner" actionLabel="V1" />
 
       <View style={styles.heroCard}>
         <Text style={styles.eyebrow}>WELCOME</Text>
         <Text style={styles.heroTitle}>Never miss important assignments again.</Text>
         <Text style={styles.heroBody}>
-          StudyPilot turns Canvas into a calmer daily plan so students know what to
+          StudyPlanner turns Canvas into a calmer daily plan so students know what to
           do first without digging through every class.
         </Text>
 
@@ -253,7 +253,7 @@ function ConnectCanvasScreen({
         <Text style={styles.eyebrow}>CONNECT CANVAS</Text>
         <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s pull in your classes.</Text>
         <Text style={styles.heroBody}>
-          Enter your school&apos;s Canvas domain. After that, StudyPilot can sync your
+          Enter your school&apos;s Canvas domain. After that, StudyPlanner can sync your
           assignments and show what matters most today.
         </Text>
 
@@ -322,7 +322,7 @@ function DashboardScreen({
   onOpenSettings,
 }: {
   studentName: string;
-  snapshot: ReturnType<typeof createStudyPilotSnapshot>;
+  snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
   syncState: SyncState;
   syncMessage: string;
   selectedTask: RankedAssignment | null;
@@ -347,7 +347,7 @@ function DashboardScreen({
         <Text style={styles.eyebrow}>TOP 3 FOR {studentName.toUpperCase()}</Text>
         <Text style={styles.heroTitle}>What matters today, without the panic.</Text>
         <Text style={styles.heroBody}>
-          StudyPilot surfaces work that is urgent or meaningful so you can focus on
+          StudyPlanner surfaces work that is urgent or meaningful so you can focus on
           the next best move instead of guessing.
         </Text>
 
@@ -461,7 +461,7 @@ function SettingsScreen({
 }: {
   notificationsEnabled: boolean;
   canvasDomain: string;
-  syncFreshness: ReturnType<typeof createStudyPilotSnapshot>['meta']['syncFreshness'];
+  syncFreshness: ReturnType<typeof createStudyPlannerSnapshot>['meta']['syncFreshness'];
   lastSyncAt: string | null;
   onNotificationsChange: (value: boolean) => void;
   onBack: () => void;
@@ -752,7 +752,7 @@ function buildClassSummary(assignments: RankedAssignment[]) {
 }
 
 function buildSyncBanner(
-  freshness: ReturnType<typeof createStudyPilotSnapshot>['meta']['syncFreshness'],
+  freshness: ReturnType<typeof createStudyPlannerSnapshot>['meta']['syncFreshness'],
   syncState: SyncState,
   syncMessage: string,
 ) {
@@ -794,7 +794,7 @@ function buildSyncBanner(
 }
 
 function describeFreshness(
-  freshness: ReturnType<typeof createStudyPilotSnapshot>['meta']['syncFreshness'],
+  freshness: ReturnType<typeof createStudyPlannerSnapshot>['meta']['syncFreshness'],
 ) {
   if (freshness === 'fresh') {
     return 'Fresh and safe to trust';

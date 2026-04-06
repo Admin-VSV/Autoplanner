@@ -6,10 +6,10 @@
   "include": [
     "App.tsx",
     "index.ts",
-    "studypilot/**/*.ts"
+    "studyplanner/**/*.ts"
   ],
   "exclude": [
-    "studypilot/**/*.test.ts",
+    "studyplanner/**/*.test.ts",
     "supabase/**/*",
     "docs/**/*",
     "scripts/**/*"

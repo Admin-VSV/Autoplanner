@@ -1,8 +1,8 @@
-# StudyPilot Backend Plan
+# StudyPlanner Backend Plan
 
 ## Goal
 
-Build a backend that reliably pulls Canvas work into StudyPilot, keeps submission state trustworthy, and gives the frontend a clean way to show the top assignments that matter today.
+Build a backend that reliably pulls Canvas work into StudyPlanner, keeps submission state trustworthy, and gives the frontend a clean way to show the top assignments that matter today.
 
 This matters because the user is not asking for a giant school dashboard. They are asking for one thing that works every day: do not let me forget important work.
 
