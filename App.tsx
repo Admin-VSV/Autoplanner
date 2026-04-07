@@ -1467,9 +1467,7 @@ function TaskCard({
         </Text>
         <Text style={styles.taskTitle}>{task.title}</Text>
         <Text style={styles.taskReason}>{task.explanation}</Text>
-        <Text style={styles.taskSubReason}>
-          {formatAssignmentState(task.assignmentState)} | score {task.importanceScore}
-        </Text>
+        <Text style={styles.taskSubReason}>{formatAssignmentState(task.assignmentState)}</Text>
 
         <View style={styles.taskButtons}>
           <Pressable style={styles.mutedButton} onPress={onDone}>
