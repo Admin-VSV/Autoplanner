@@ -252,7 +252,7 @@ export default function App() {
 
   async function handleAuthSubmit() {
     if (!hasBackendConfig()) {
-      setAuthMessage('Add the Supabase URL and anon key before using account mode.');
+      setAuthMessage('Study Planner could not find a usable backend configuration.');
       return;
     }
 
@@ -303,7 +303,7 @@ export default function App() {
       setAuthState('signed_in');
       setHasRestoredRemoteSource(false);
       setScreen('onboarding');
-      setAuthMessage('Welcome back. Let’s get your setup ready.');
+      setAuthMessage("Welcome back. Let's get your setup ready.");
     } catch (error) {
       setAuthMessage(
         error instanceof Error ? error.message : 'Could not sign you in right now.',

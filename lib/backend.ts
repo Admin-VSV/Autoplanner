@@ -10,6 +10,10 @@ import type {
 
 WebBrowser.maybeCompleteAuthSession();
 
+const DEFAULT_SUPABASE_URL = 'https://ywnnxsfztmjmpyauzlry.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3bm54c2Z6dG1qbXB5YXV6bHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjU5NjMsImV4cCI6MjA5MTAwMTk2M30.a63zuz0Yvo6z52hXQb8h73lUpSu_n8k0RyDyXuJyELk';
+
 type DashboardCandidateRow = {
   id: string;
   course_id: string;
@@ -56,8 +60,16 @@ export type CalendarBackendSnapshot = {
   feedUrl: string | null;
 };
 
+function getSupabaseUrl() {
+  return process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
+}
+
+function getSupabaseAnonKey() {
+  return process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY;
+}
+
 export function hasBackendConfig() {
-  return Boolean(process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY);
+  return Boolean(getSupabaseUrl() && getSupabaseAnonKey());
 }
 
 export function getBackendClient() {
@@ -67,8 +79,8 @@ export function getBackendClient() {
 
   if (!cachedClient) {
     cachedClient = createClient(
-      process.env.EXPO_PUBLIC_SUPABASE_URL!,
-      process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!,
+      getSupabaseUrl(),
+      getSupabaseAnonKey(),
       {
         auth: {
           persistSession: true,
@@ -203,7 +215,7 @@ export async function connectCanvasAndSync(canvasDomain: string) {
   const session = await requireStudentSession();
 
   const startResponse = await fetch(
-    `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/canvas-oauth-start`,
+    `${getSupabaseUrl()}/functions/v1/canvas-oauth-start`,
     {
       method: 'POST',
       headers: {
@@ -226,7 +238,7 @@ export async function connectCanvasAndSync(canvasDomain: string) {
   }
 
   const syncResponse = await fetch(
-    `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/canvas-sync`,
+    `${getSupabaseUrl()}/functions/v1/canvas-sync`,
     {
       method: 'POST',
       headers: {
@@ -299,7 +311,7 @@ export async function saveCalendarFeedAndSync(feedUrl: string) {
   const session = await requireStudentSession();
 
   const response = await fetch(
-    `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/calendar-feed-sync`,
+    `${getSupabaseUrl()}/functions/v1/calendar-feed-sync`,
     {
       method: 'POST',
       headers: {

@@ -7,9 +7,16 @@ Project shown in your screenshot:
 - project ref: `ywnnxsfztmjmpyauzlry`
 - project URL: `https://ywnnxsfztmjmpyauzlry.supabase.co`
 
-## 1. Get the frontend keys
+## 1. Frontend keys are optional for normal app usage
 
-In Supabase:
+The app now has the shared Study Planner Supabase project baked in for normal sign-in and Canvas calendar use.
+
+You only need to touch frontend env if:
+
+- you want to point the app at a different Supabase project
+- you are doing admin/deploy work from your own machine
+
+If you do want local overrides, in Supabase:
 
 1. Open `Project Settings`
 2. Open `API`
