@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import {
   ActivityIndicator,
   Pressable,
@@ -16,6 +17,26 @@ import {
   balancedStudentAssignments,
   recentReminderHistory,
 } from './studyplanner/fixtures';
+import {
+  connectCanvasAndSync,
+  getStudentSession,
+  hasBackendConfig,
+  loadCalendarBackendSnapshot,
+  loadBackendSnapshot,
+  markCalendarAssignmentOverride,
+  markAssignmentOverride,
+  saveCalendarFeedAndSync,
+  signInStudent,
+  signOutStudent,
+  signUpStudent,
+  subscribeToStudentAuthChanges,
+} from './lib/backend';
+import {
+  getDefaultCalendarFeedUrl,
+  hasCalendarConfig,
+  loadCalendarEvents,
+  type CalendarEvent,
+} from './lib/calendar';
 import { createStudyPlannerSnapshot } from './studyplanner/service';
 import type {
   ManualOverrideState,
@@ -23,23 +44,59 @@ import type {
   StudyPlannerAssignment,
 } from './studyplanner/recommendation-engine';
 
-type Screen = 'onboarding' | 'connect' | 'dashboard' | 'settings';
+type Screen = 'auth' | 'onboarding' | 'connect' | 'dashboard' | 'settings';
 type SyncState = 'idle' | 'connecting' | 'syncing' | 'partial' | 'error';
+type DataMode = 'demo' | 'calendar' | 'live';
+type AuthMode = 'sign_in' | 'sign_up';
+type AuthState = 'checking' | 'signed_out' | 'signed_in' | 'demo';
+type CalendarConnectionMode = 'backend' | 'direct';
 
 const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
   ...assignment,
 }));
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('onboarding');
+  const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
   const [studentName, setStudentName] = useState('Vikram');
+  const [authState, setAuthState] = useState<AuthState>(hasBackendConfig() ? 'checking' : 'demo');
+  const [authMode, setAuthMode] = useState<AuthMode>('sign_up');
+  const [authSession, setAuthSession] = useState<Session | null>(null);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
   const [assignments, setAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>('idle');
   const [syncMessage, setSyncMessage] = useState('');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [dataMode, setDataMode] = useState<DataMode>('demo');
+  const [calendarFeedUrl, setCalendarFeedUrl] = useState(getDefaultCalendarFeedUrl());
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [calendarState, setCalendarState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
+    'idle',
+  );
+  const [calendarMessage, setCalendarMessage] = useState('');
+  const [calendarConnectionMode, setCalendarConnectionMode] =
+    useState<CalendarConnectionMode>('backend');
+  const [hasRestoredRemoteSource, setHasRestoredRemoteSource] = useState(false);
+
+  function resetStudentWorkspace() {
+    setAssignments([]);
+    setLastSyncAt(null);
+    setSyncState('idle');
+    setSyncMessage('');
+    setSelectedTaskId(null);
+    setDataMode('demo');
+    setCalendarEvents([]);
+    setCalendarState('idle');
+    setCalendarMessage('');
+    setCalendarConnectionMode('backend');
+    setHasRestoredRemoteSource(false);
+  }
 
   const snapshot = useMemo(() => {
     const now = new Date();
@@ -56,40 +113,418 @@ export default function App() {
   const selectedTask =
     snapshot.topThree.find((task) => task.assignmentId === selectedTaskId) ?? null;
 
-  async function handleCanvasConnect() {
-    if (!canvasDomain.trim()) {
-      setSyncState('error');
-      setSyncMessage('Enter your Canvas domain first so we know where to connect.');
+  useEffect(() => {
+    if (!hasBackendConfig()) {
+      setAuthState('demo');
+      setScreen('onboarding');
       return;
     }
 
-    setSyncState('connecting');
-    setSyncMessage('Opening Canvas and securing your connection...');
-    await delay(900);
+    let active = true;
 
-    setSyncState('syncing');
-    setSyncMessage('Syncing your classes and finding what matters first...');
-    await delay(1200);
+    async function bootstrapAuth() {
+      try {
+        const existingSession = await getStudentSession();
+        if (!active) {
+          return;
+        }
 
-    setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
+        setAuthSession(existingSession);
+        setAuthState(existingSession ? 'signed_in' : 'signed_out');
+        setScreen(existingSession ? 'onboarding' : 'auth');
+      } catch (error) {
+        if (!active) {
+          return;
+        }
+
+        setAuthSession(null);
+        setAuthState('signed_out');
+        setAuthMessage(
+          error instanceof Error
+            ? error.message
+            : 'Study Planner could not restore your session. Please sign in again.',
+        );
+        setScreen('auth');
+      }
+    }
+
+    void bootstrapAuth();
+
+    const unsubscribe = subscribeToStudentAuthChanges((session) => {
+      if (!active) {
+        return;
+      }
+
+      setAuthSession(session);
+      setAuthState(session ? 'signed_in' : 'signed_out');
+
+      if (session) {
+        setAuthMessage('');
+        setHasRestoredRemoteSource(false);
+        if (screen === 'auth') {
+          setScreen('onboarding');
+        }
+        return;
+      }
+
+      resetStudentWorkspace();
+      setScreen('auth');
+    });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasBackendConfig() || authState !== 'signed_in' || hasRestoredRemoteSource) {
+      return;
+    }
+
+    let active = true;
+
+    async function restoreRemoteSource() {
+      try {
+        const [calendarResult, liveResult] = await Promise.allSettled([
+          loadCalendarBackendSnapshot(),
+          loadBackendSnapshot(),
+        ]);
+
+        if (!active) {
+          return;
+        }
+
+        if (liveResult.status === 'fulfilled') {
+          const liveSnapshot = liveResult.value;
+          if (liveSnapshot.assignments.length > 0 || liveSnapshot.canvasDomain) {
+            setAssignments(liveSnapshot.assignments);
+            setLastSyncAt(liveSnapshot.lastSyncAt);
+            if (liveSnapshot.canvasDomain) {
+              setCanvasDomain(liveSnapshot.canvasDomain);
+            }
+            setDataMode('live');
+            setCalendarState('idle');
+            setCalendarMessage('');
+            setScreen('dashboard');
+            setHasRestoredRemoteSource(true);
+            return;
+          }
+        }
+
+        if (calendarResult.status === 'fulfilled') {
+          const calendarSnapshot = calendarResult.value;
+          if (calendarSnapshot.assignments.length > 0 || calendarSnapshot.feedUrl) {
+            setAssignments(calendarSnapshot.assignments);
+            setCalendarEvents(assignmentsToCalendarEvents(calendarSnapshot.assignments));
+            setLastSyncAt(calendarSnapshot.lastSyncAt);
+            if (calendarSnapshot.feedUrl) {
+              setCalendarFeedUrl(calendarSnapshot.feedUrl);
+            }
+            setDataMode('calendar');
+            setCalendarConnectionMode('backend');
+            setCalendarState('ready');
+            setCalendarMessage('');
+            setScreen('dashboard');
+          }
+        }
+      } finally {
+        if (active) {
+          setHasRestoredRemoteSource(true);
+        }
+      }
+    }
+
+    void restoreRemoteSource();
+
+    return () => {
+      active = false;
+    };
+  }, [authState, hasRestoredRemoteSource]);
+
+  useEffect(() => {
+    if (!hasBackendConfig()) {
+      setCalendarState('idle');
+      setCalendarMessage('');
+      return;
+    }
+  }, [calendarFeedUrl]);
+
+  async function handleAuthSubmit() {
+    if (!hasBackendConfig()) {
+      setAuthMessage('Add the Supabase URL and anon key before using account mode.');
+      return;
+    }
+
+    const trimmedEmail = authEmail.trim().toLowerCase();
+
+    if (!trimmedEmail || !authPassword) {
+      setAuthMessage('Enter your email and password to continue.');
+      return;
+    }
+
+    if (authMode === 'sign_up') {
+      if (authPassword.length < 8) {
+        setAuthMessage('Use at least 8 characters so your account is safe and easy to trust.');
+        return;
+      }
+
+      if (authPassword !== authConfirmPassword) {
+        setAuthMessage('Your passwords do not match yet.');
+        return;
+      }
+    }
+
+    try {
+      setAuthBusy(true);
+      setAuthMessage('');
+
+      if (authMode === 'sign_up') {
+        const result = await signUpStudent(trimmedEmail, authPassword);
+
+        if (!result.session && result.needsEmailConfirmation) {
+          setAuthMode('sign_in');
+          setAuthPassword('');
+          setAuthConfirmPassword('');
+          setAuthMessage('Check your inbox to confirm your account, then sign in here.');
+          return;
+        }
+
+        setAuthSession(result.session);
+        setAuthState('signed_in');
+        setHasRestoredRemoteSource(false);
+        setScreen('onboarding');
+        setAuthMessage("Account created. Let's set up your Study Planner.");
+        return;
+      }
+
+      const session = await signInStudent(trimmedEmail, authPassword);
+      setAuthSession(session);
+      setAuthState('signed_in');
+      setHasRestoredRemoteSource(false);
+      setScreen('onboarding');
+      setAuthMessage('Welcome back. Let’s get your setup ready.');
+    } catch (error) {
+      setAuthMessage(
+        error instanceof Error ? error.message : 'Could not sign you in right now.',
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    try {
+      setSyncState('idle');
+      setSyncMessage('');
+      await signOutStudent();
+    } catch (error) {
+      setSyncState('error');
+      setSyncMessage(
+        error instanceof Error ? error.message : 'Could not sign you out right now.',
+      );
+    }
+  }
+
+  async function connectCalendarDirect(feedUrl: string, reason?: string) {
+    setCalendarState('loading');
+    setCalendarMessage('Loading your Canvas calendar directly...');
+
+    const events = await loadCalendarEvents(feedUrl, 50);
+    const directAssignments = calendarEventsToAssignments(events);
+
+    setAssignments(directAssignments);
+    setCalendarEvents(events);
     setLastSyncAt(new Date().toISOString());
-    setSyncState('partial');
+    setCalendarFeedUrl(feedUrl);
+    setCalendarConnectionMode('direct');
+    setCalendarState('ready');
+    setCalendarMessage('');
+    setDataMode('calendar');
+    setSyncState(reason ? 'partial' : 'idle');
     setSyncMessage(
-      'Most of your classes are ready. A few smaller details may still be syncing.',
+      reason
+        ? `${reason} Study Planner switched to direct calendar mode on this device so you can keep testing.`
+        : '',
     );
     setScreen('dashboard');
   }
 
-  async function handleRefresh() {
-    setSyncState('syncing');
-    setSyncMessage('Refreshing Canvas so your top 3 stays trustworthy...');
-    await delay(900);
-    setLastSyncAt(new Date().toISOString());
-    setSyncState('idle');
-    setSyncMessage('');
+  async function handleCanvasConnect() {
+    const trimmedDomain = canvasDomain.trim();
+    const trimmedCalendarFeedUrl = calendarFeedUrl.trim();
+
+    if (hasBackendConfig() && !authSession) {
+      setAuthState('signed_out');
+      setSyncState('error');
+      setSyncMessage('Sign in to your Study Planner account before connecting Canvas.');
+      setScreen('auth');
+      return;
+    }
+
+    if (!trimmedCalendarFeedUrl && !trimmedDomain) {
+      setSyncState('error');
+      setSyncMessage('Paste your Canvas calendar feed URL to connect, or enter a Canvas domain if your school supports API access.');
+      return;
+    }
+
+    try {
+      setSyncState('connecting');
+      setSyncMessage('Connecting your Canvas source...');
+
+      if (trimmedCalendarFeedUrl) {
+        if (hasBackendConfig()) {
+          try {
+            await saveCalendarFeedAndSync(trimmedCalendarFeedUrl);
+            const backendSnapshot = await loadCalendarBackendSnapshot();
+            setAssignments(backendSnapshot.assignments);
+            setCalendarEvents(assignmentsToCalendarEvents(backendSnapshot.assignments));
+            setLastSyncAt(backendSnapshot.lastSyncAt);
+            if (backendSnapshot.feedUrl) {
+              setCalendarFeedUrl(backendSnapshot.feedUrl);
+            }
+            setCalendarConnectionMode('backend');
+            setCalendarState('ready');
+            setCalendarMessage('');
+            setDataMode('calendar');
+            setSyncState('idle');
+            setSyncMessage('');
+            setScreen('dashboard');
+            return;
+          } catch (error) {
+            const backendMessage = normalizeCalendarConnectError(error);
+            try {
+              await connectCalendarDirect(trimmedCalendarFeedUrl, backendMessage);
+              return;
+            } catch (directError) {
+              throw new Error(
+                `${backendMessage} ${normalizeDirectCalendarError(directError)}`.trim(),
+              );
+            }
+          }
+        }
+
+        try {
+          await connectCalendarDirect(trimmedCalendarFeedUrl);
+          return;
+        } catch (directError) {
+          throw new Error(normalizeDirectCalendarError(directError));
+        }
+      }
+
+      if (!hasBackendConfig()) {
+        await delay(900);
+        setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
+        setLastSyncAt(new Date().toISOString());
+        setDataMode('demo');
+        setSyncState('partial');
+        setSyncMessage(
+          'Canvas API sync is not configured yet, so this is running in demo mode for now.',
+        );
+        setScreen('dashboard');
+        return;
+      }
+
+      await connectCanvasAndSync(trimmedDomain);
+
+      setSyncState('syncing');
+      setSyncMessage('Syncing your classes and finding what matters first...');
+
+      const backendSnapshot = await loadBackendSnapshot();
+      setAssignments(backendSnapshot.assignments);
+      setLastSyncAt(backendSnapshot.lastSyncAt);
+      if (backendSnapshot.canvasDomain) {
+        setCanvasDomain(backendSnapshot.canvasDomain);
+      }
+      setDataMode('live');
+      setSyncState('idle');
+      setSyncMessage('');
+      setScreen('dashboard');
+    } catch (error) {
+      setCalendarMessage(
+        error instanceof Error ? error.message : 'Could not load the Canvas calendar feed.',
+      );
+      setCalendarState('error');
+      setSyncState('error');
+      setSyncMessage(
+        error instanceof Error
+          ? error.message
+          : 'Canvas connection failed.',
+      );
+    }
   }
 
-  function updateOverride(assignmentId: string, override: ManualOverrideState) {
+  async function handleRefresh() {
+    try {
+      setSyncState('syncing');
+      setSyncMessage('Refreshing Canvas so your top 3 stays trustworthy...');
+
+      if (hasBackendConfig() && !authSession) {
+        setAuthState('signed_out');
+        setScreen('auth');
+        throw new Error('Sign back in before refreshing Canvas.');
+      }
+
+      if (!hasBackendConfig() || dataMode === 'demo') {
+        await delay(900);
+        setLastSyncAt(new Date().toISOString());
+        setSyncState('idle');
+        setSyncMessage('');
+        return;
+      }
+
+      if (dataMode === 'calendar') {
+        if (calendarConnectionMode === 'direct') {
+          if (!calendarFeedUrl.trim()) {
+            setCalendarState('error');
+            setCalendarMessage('Paste a Canvas calendar feed URL before refreshing.');
+            throw new Error('Canvas calendar feed URL is missing.');
+          }
+
+          await connectCalendarDirect(
+            calendarFeedUrl.trim(),
+            'Hosted calendar sync is still unavailable.',
+          );
+          setSyncState('idle');
+          return;
+        }
+
+        if (calendarFeedUrl.trim()) {
+          await saveCalendarFeedAndSync(calendarFeedUrl.trim());
+          const calendarSnapshot = await loadCalendarBackendSnapshot();
+          setAssignments(calendarSnapshot.assignments);
+          setCalendarEvents(assignmentsToCalendarEvents(calendarSnapshot.assignments));
+          setLastSyncAt(calendarSnapshot.lastSyncAt);
+          if (calendarSnapshot.feedUrl) {
+            setCalendarFeedUrl(calendarSnapshot.feedUrl);
+          }
+          setCalendarState('ready');
+          setCalendarMessage('');
+        } else {
+          setCalendarState('error');
+          setCalendarMessage('Paste a Canvas calendar feed URL before refreshing.');
+          throw new Error('Canvas calendar feed URL is missing.');
+        }
+        setSyncState('idle');
+        setSyncMessage('Refreshed from your Canvas calendar feed.');
+        return;
+      }
+
+      const backendSnapshot = await loadBackendSnapshot();
+      setAssignments(backendSnapshot.assignments);
+      setLastSyncAt(backendSnapshot.lastSyncAt);
+      if (backendSnapshot.canvasDomain) {
+        setCanvasDomain(backendSnapshot.canvasDomain);
+      }
+      setSyncState('idle');
+      setSyncMessage('');
+    } catch (error) {
+      setSyncState('error');
+      setSyncMessage(error instanceof Error ? error.message : 'Canvas refresh failed.');
+    }
+  }
+
+  async function updateOverride(assignmentId: string, override: ManualOverrideState) {
     setAssignments((current) =>
       current.map((assignment) =>
         assignment.assignmentId === assignmentId
@@ -99,6 +534,73 @@ export default function App() {
     );
 
     setSelectedTaskId((current) => (current === assignmentId ? null : current));
+
+    if (!hasBackendConfig() || dataMode === 'demo') {
+      return;
+    }
+
+    if (!authSession) {
+      setAuthState('signed_out');
+      setScreen('auth');
+      setSyncState('error');
+      setSyncMessage('Sign back in before updating task status.');
+      return;
+    }
+
+    if (dataMode === 'calendar' && calendarConnectionMode === 'direct') {
+      return;
+    }
+
+    if (override === 'done' || override === 'already_submitted') {
+      try {
+        if (dataMode === 'calendar') {
+          await markCalendarAssignmentOverride(assignmentId, override);
+          return;
+        }
+        await markAssignmentOverride(assignmentId, override);
+      } catch (error) {
+        setSyncState('error');
+        setSyncMessage(
+          error instanceof Error
+            ? error.message
+            : 'Could not save your task update to the backend.',
+        );
+      }
+    }
+  }
+
+  if (authState === 'checking') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <LoadingScreen message="Restoring your Study Planner account..." />
+      </SafeAreaView>
+    );
+  }
+
+  if (hasBackendConfig() && authState !== 'signed_in') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <AuthScreen
+          authMode={authMode}
+          email={authEmail}
+          password={authPassword}
+          confirmPassword={authConfirmPassword}
+          message={authMessage}
+          isBusy={authBusy}
+          onEmailChange={setAuthEmail}
+          onPasswordChange={setAuthPassword}
+          onConfirmPasswordChange={setAuthConfirmPassword}
+          onModeChange={setAuthMode}
+          onSubmit={handleAuthSubmit}
+        />
+      </SafeAreaView>
+    );
   }
 
   if (screen === 'onboarding') {
@@ -125,9 +627,11 @@ export default function App() {
         <ConnectCanvasScreen
           studentName={studentName}
           canvasDomain={canvasDomain}
+          calendarFeedUrl={calendarFeedUrl}
           syncState={syncState}
           syncMessage={syncMessage}
           onCanvasDomainChange={setCanvasDomain}
+          onCalendarFeedUrlChange={setCalendarFeedUrl}
           onBack={() => setScreen('onboarding')}
           onConnect={handleCanvasConnect}
         />
@@ -142,13 +646,21 @@ export default function App() {
         <View style={styles.backgroundOrbTop} />
         <View style={styles.backgroundOrbBottom} />
         <SettingsScreen
+          accountEmail={authSession?.user.email ?? null}
           notificationsEnabled={notificationsEnabled}
           canvasDomain={canvasDomain}
+          calendarFeedUrl={calendarFeedUrl}
+          calendarConnectionMode={calendarConnectionMode}
           syncFreshness={snapshot.meta.syncFreshness}
           lastSyncAt={lastSyncAt}
+          calendarState={calendarState}
+          calendarMessage={calendarMessage}
+          calendarEvents={calendarEvents}
+          onCalendarFeedUrlChange={setCalendarFeedUrl}
           onNotificationsChange={setNotificationsEnabled}
           onBack={() => setScreen('dashboard')}
           onRefresh={handleRefresh}
+          onSignOut={handleSignOut}
         />
       </SafeAreaView>
     );
@@ -159,19 +671,28 @@ export default function App() {
       <StatusBar style="dark" />
       <View style={styles.backgroundOrbTop} />
       <View style={styles.backgroundOrbBottom} />
-      <DashboardScreen
-        studentName={studentName}
-        snapshot={snapshot}
-        syncState={syncState}
-        syncMessage={syncMessage}
-        selectedTask={selectedTask}
-        onOpenTask={setSelectedTaskId}
-        onCloseTask={() => setSelectedTaskId(null)}
-        onDone={(assignmentId) => updateOverride(assignmentId, 'done')}
-        onSubmitted={(assignmentId) => updateOverride(assignmentId, 'already_submitted')}
-        onRefresh={handleRefresh}
-        onOpenSettings={() => setScreen('settings')}
-      />
+        <DashboardScreen
+          studentName={studentName}
+          snapshot={snapshot}
+          syncState={syncState}
+          syncMessage={syncMessage}
+          dataMode={dataMode}
+          calendarConnectionMode={calendarConnectionMode}
+          calendarState={calendarState}
+          calendarMessage={calendarMessage}
+          calendarEvents={calendarEvents}
+          selectedTask={selectedTask}
+          onOpenTask={setSelectedTaskId}
+          onCloseTask={() => setSelectedTaskId(null)}
+          onDone={(assignmentId) => {
+            void updateOverride(assignmentId, 'done');
+          }}
+          onSubmitted={(assignmentId) => {
+            void updateOverride(assignmentId, 'already_submitted');
+          }}
+          onRefresh={handleRefresh}
+          onOpenSettings={() => setScreen('settings')}
+        />
     </SafeAreaView>
   );
 }
@@ -190,13 +711,13 @@ function OnboardingScreen({
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.content}
     >
-      <HeaderBadge label="StudyPlanner" actionLabel="V1" />
+      <HeaderBadge label="Study Planner" actionLabel="V1" />
 
       <View style={styles.heroCard}>
         <Text style={styles.eyebrow}>WELCOME</Text>
         <Text style={styles.heroTitle}>Never miss important assignments again.</Text>
         <Text style={styles.heroBody}>
-          StudyPlanner turns Canvas into a calmer daily plan so students know what to
+          Study Planner turns Canvas into a calmer daily plan so students know what to
           do first without digging through every class.
         </Text>
 
@@ -223,20 +744,191 @@ function OnboardingScreen({
   );
 }
 
+function AuthScreen({
+  authMode,
+  email,
+  password,
+  confirmPassword,
+  message,
+  isBusy,
+  onEmailChange,
+  onPasswordChange,
+  onConfirmPasswordChange,
+  onModeChange,
+  onSubmit,
+}: {
+  authMode: AuthMode;
+  email: string;
+  password: string;
+  confirmPassword: string;
+  message: string;
+  isBusy: boolean;
+  onEmailChange: (value: string) => void;
+  onPasswordChange: (value: string) => void;
+  onConfirmPasswordChange: (value: string) => void;
+  onModeChange: (value: AuthMode) => void;
+  onSubmit: () => void;
+}) {
+  const isSignUp = authMode === 'sign_up';
+
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
+      <HeaderBadge label="Study Planner" actionLabel={isSignUp ? 'Sign up' : 'Sign in'} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>ACCOUNT ACCESS</Text>
+        <Text style={styles.heroTitle}>
+          {isSignUp ? 'Create your Study Planner account.' : 'Sign in and pick up where you left off.'}
+        </Text>
+        <Text style={styles.heroBody}>
+          Your Canvas setup now starts behind a real student account, so the app can
+          keep your feed, recommendations, and overrides tied to you instead of
+          relying on anonymous sessions.
+        </Text>
+
+        <View style={styles.authModeRow}>
+          <Pressable
+            style={[styles.authModeButton, isSignUp && styles.authModeButtonActive]}
+            onPress={() => onModeChange('sign_up')}
+          >
+            <Text
+              style={[styles.authModeButtonText, isSignUp && styles.authModeButtonTextActive]}
+            >
+              Create account
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.authModeButton, !isSignUp && styles.authModeButtonActive]}
+            onPress={() => onModeChange('sign_in')}
+          >
+            <Text
+              style={[styles.authModeButtonText, !isSignUp && styles.authModeButtonTextActive]}
+            >
+              Sign in
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.inputLabel}>Email</Text>
+        <TextInput
+          value={email}
+          onChangeText={onEmailChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          textContentType="emailAddress"
+          placeholder="student@example.com"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
+        <Text style={styles.inputLabel}>Password</Text>
+        <TextInput
+          value={password}
+          onChangeText={onPasswordChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          textContentType={isSignUp ? 'newPassword' : 'password'}
+          placeholder={isSignUp ? 'At least 8 characters' : 'Enter your password'}
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
+        {isSignUp ? (
+          <>
+            <Text style={styles.inputLabel}>Confirm password</Text>
+            <TextInput
+              value={confirmPassword}
+              onChangeText={onConfirmPasswordChange}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              textContentType="newPassword"
+              placeholder="Re-enter your password"
+              placeholderTextColor="#8C7A69"
+              style={styles.input}
+              editable={!isBusy}
+            />
+          </>
+        ) : null}
+
+        <View style={styles.lowStressCard}>
+          <Text style={styles.lowStressTitle}>What happens next</Text>
+          <Text style={styles.lowStressBody}>
+            {isSignUp
+              ? 'Create your account, then Study Planner takes you into setup so you can connect your Canvas calendar and personalize the app.'
+              : 'Sign back in and Study Planner restores your saved Canvas setup before you continue working.'}
+          </Text>
+        </View>
+
+        {message ? (
+          <StatusBanner
+            tone={message.toLowerCase().includes('welcome') || message.toLowerCase().includes('created')
+              ? 'success'
+              : 'warning'}
+            text={message}
+          />
+        ) : null}
+
+        <Pressable
+          style={[styles.primaryButton, isBusy && styles.primaryButtonDisabled]}
+          onPress={onSubmit}
+          disabled={isBusy}
+        >
+          <Text style={styles.primaryButtonText}>
+            {isBusy
+              ? isSignUp
+                ? 'Creating account...'
+                : 'Signing you in...'
+              : isSignUp
+                ? 'Create account and continue'
+                : 'Sign in to Study Planner'}
+          </Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+function LoadingScreen({ message }: { message: string }) {
+  return (
+    <View style={styles.loadingWrap}>
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>SECURE SETUP</Text>
+        <Text style={styles.heroTitle}>Getting your account ready.</Text>
+        <View style={styles.loadingRow}>
+          <ActivityIndicator size="small" color="#21352C" />
+          <Text style={styles.loadingText}>{message}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function ConnectCanvasScreen({
   studentName,
   canvasDomain,
+  calendarFeedUrl,
   syncState,
   syncMessage,
   onCanvasDomainChange,
+  onCalendarFeedUrlChange,
   onBack,
   onConnect,
 }: {
   studentName: string;
   canvasDomain: string;
+  calendarFeedUrl: string;
   syncState: SyncState;
   syncMessage: string;
   onCanvasDomainChange: (value: string) => void;
+  onCalendarFeedUrlChange: (value: string) => void;
   onBack: () => void;
   onConnect: () => void;
 }) {
@@ -251,13 +943,26 @@ function ConnectCanvasScreen({
 
       <View style={styles.heroCard}>
         <Text style={styles.eyebrow}>CONNECT CANVAS</Text>
-        <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s pull in your classes.</Text>
+        <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s connect your Canvas calendar.</Text>
         <Text style={styles.heroBody}>
-          Enter your school&apos;s Canvas domain. After that, StudyPlanner can sync your
-          assignments and show what matters most today.
+          Paste your personal Canvas calendar feed URL and Study Planner will connect
+          it the best available way: hosted sync through Supabase when that is live,
+          or direct device mode when you just need to keep moving.
         </Text>
 
-        <Text style={styles.inputLabel}>Canvas domain</Text>
+        <Text style={styles.inputLabel}>Canvas calendar feed URL</Text>
+        <TextInput
+          value={calendarFeedUrl}
+          onChangeText={onCalendarFeedUrlChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
+        <Text style={styles.inputLabel}>Canvas domain (optional)</Text>
         <TextInput
           value={canvasDomain}
           onChangeText={onCanvasDomainChange}
@@ -272,8 +977,11 @@ function ConnectCanvasScreen({
         <View style={styles.lowStressCard}>
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
-            1. You approve Canvas access. 2. We sync your classes. 3. You get a
-            clean top-3 dashboard instead of a giant homework pile.
+            1. Paste your Canvas calendar feed URL. 2. Study Planner tries hosted sync
+            first, then falls back to direct device mode if needed. 3. You get a
+            calmer top-3 dashboard built from your real Canvas assignment dates. If
+            your school later allows API access, the Canvas domain field is ready
+            for that too.
           </Text>
         </View>
 
@@ -297,10 +1005,10 @@ function ConnectCanvasScreen({
         >
           <Text style={styles.primaryButtonText}>
             {syncState === 'connecting'
-              ? 'Opening Canvas...'
+              ? 'Checking calendar feed...'
               : syncState === 'syncing'
                 ? 'Syncing classes...'
-                : 'Connect Canvas'}
+                : 'Connect Canvas calendar'}
           </Text>
         </Pressable>
       </View>
@@ -313,6 +1021,11 @@ function DashboardScreen({
   snapshot,
   syncState,
   syncMessage,
+  dataMode,
+  calendarConnectionMode,
+  calendarState,
+  calendarMessage,
+  calendarEvents,
   selectedTask,
   onOpenTask,
   onCloseTask,
@@ -325,6 +1038,11 @@ function DashboardScreen({
   snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
   syncState: SyncState;
   syncMessage: string;
+  dataMode: DataMode;
+  calendarConnectionMode: CalendarConnectionMode;
+  calendarState: 'idle' | 'loading' | 'ready' | 'error';
+  calendarMessage: string;
+  calendarEvents: CalendarEvent[];
   selectedTask: RankedAssignment | null;
   onOpenTask: (assignmentId: string) => void;
   onCloseTask: () => void;
@@ -347,9 +1065,21 @@ function DashboardScreen({
         <Text style={styles.eyebrow}>TOP 3 FOR {studentName.toUpperCase()}</Text>
         <Text style={styles.heroTitle}>What matters today, without the panic.</Text>
         <Text style={styles.heroBody}>
-          StudyPlanner surfaces work that is urgent or meaningful so you can focus on
+          Study Planner surfaces work that is urgent or meaningful so you can focus on
           the next best move instead of guessing.
         </Text>
+
+        <View style={styles.modePill}>
+          <Text style={styles.modePillText}>
+            {dataMode === 'live'
+              ? 'Live Canvas data'
+              : dataMode === 'calendar'
+                ? calendarConnectionMode === 'direct'
+                  ? 'Canvas calendar feed | direct device mode'
+                  : 'Canvas calendar feed'
+                : 'Demo preview data'}
+          </Text>
+        </View>
 
         <View style={styles.metricsRow}>
           <MetricCard label="Top tasks" value={String(snapshot.topThree.length)} detail="for today" />
@@ -446,26 +1176,69 @@ function DashboardScreen({
           </Text>
         )}
       </View>
+
+      <SectionTitle kicker="Calendar" title="Upcoming items from your Canvas feed" />
+
+      <View style={styles.panelCard}>
+        {calendarState === 'loading' ? (
+          <Text style={styles.reminderEmpty}>{calendarMessage}</Text>
+        ) : calendarState === 'error' ? (
+          <Text style={styles.settingsWarning}>{calendarMessage}</Text>
+        ) : calendarEvents.length > 0 ? (
+          calendarEvents.map((event) => (
+            <View key={event.id} style={styles.calendarRow}>
+              <Text style={styles.calendarTitle}>{event.title}</Text>
+              <Text style={styles.calendarTime}>{formatCalendarTime(event.startsAt)}</Text>
+              {event.description ? (
+                <Text style={styles.calendarDescription} numberOfLines={2}>
+                  {event.description}
+                </Text>
+              ) : null}
+            </View>
+          ))
+        ) : (
+          <Text style={styles.reminderEmpty}>
+            Add your Canvas calendar feed URL in setup or settings to surface dates
+            here.
+          </Text>
+        )}
+      </View>
     </ScrollView>
   );
 }
 
 function SettingsScreen({
+  accountEmail,
   notificationsEnabled,
   canvasDomain,
+  calendarFeedUrl,
+  calendarConnectionMode,
   syncFreshness,
   lastSyncAt,
+  calendarState,
+  calendarMessage,
+  calendarEvents,
+  onCalendarFeedUrlChange,
   onNotificationsChange,
   onBack,
   onRefresh,
+  onSignOut,
 }: {
+  accountEmail: string | null;
   notificationsEnabled: boolean;
   canvasDomain: string;
+  calendarFeedUrl: string;
+  calendarConnectionMode: CalendarConnectionMode;
   syncFreshness: ReturnType<typeof createStudyPlannerSnapshot>['meta']['syncFreshness'];
   lastSyncAt: string | null;
+  calendarState: 'idle' | 'loading' | 'ready' | 'error';
+  calendarMessage: string;
+  calendarEvents: CalendarEvent[];
+  onCalendarFeedUrlChange: (value: string) => void;
   onNotificationsChange: (value: boolean) => void;
   onBack: () => void;
   onRefresh: () => void;
+  onSignOut: () => void;
 }) {
   return (
     <ScrollView
@@ -478,12 +1251,28 @@ function SettingsScreen({
         <Text style={styles.eyebrow}>SETTINGS</Text>
         <Text style={styles.heroTitle}>Keep the experience calm and trustworthy.</Text>
         <Text style={styles.heroBody}>
-          The frontend role includes settings and reminders UI. This screen keeps
-          notifications understandable and sync status visible.
+          Keep reminders understandable, keep sync visible, and update your calendar
+          feed anytime without rejoining the app.
         </Text>
+
+        {!hasBackendConfig() ? (
+          <Text style={styles.settingsWarning}>
+            Add the Expo public Supabase env variables before expecting real backend
+            connection on device.
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.panelCard}>
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Account</Text>
+          <Text style={styles.settingDetail}>
+            {accountEmail ? `Signed in as ${accountEmail}` : 'Signed in to your Study Planner account'}
+          </Text>
+        </View>
+
+        <View style={styles.settingDivider} />
+
         <View style={styles.settingRow}>
           <View style={styles.settingCopy}>
             <Text style={styles.settingTitle}>Important reminders</Text>
@@ -498,8 +1287,15 @@ function SettingsScreen({
         <View style={styles.settingDivider} />
 
         <View style={styles.settingRowStack}>
-          <Text style={styles.settingTitle}>Connected Canvas domain</Text>
-          <Text style={styles.settingDetail}>{canvasDomain}</Text>
+          <Text style={styles.settingTitle}>Canvas source</Text>
+          <Text style={styles.settingDetail}>
+            {calendarFeedUrl
+              ? calendarConnectionMode === 'direct'
+                ? 'Canvas calendar feed connected in direct device mode'
+                : 'Canvas calendar feed connected'
+              : canvasDomain || 'No Canvas source connected'}
+          </Text>
+          {canvasDomain ? <Text style={styles.settingDetail}>{canvasDomain}</Text> : null}
         </View>
 
         <View style={styles.settingDivider} />
@@ -511,11 +1307,43 @@ function SettingsScreen({
             {lastSyncAt ? `Last sync: ${formatTimestamp(lastSyncAt)}` : 'No sync yet'}
           </Text>
         </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Calendar feed integration</Text>
+          <Text style={styles.settingDetail}>
+            {hasCalendarConfig(calendarFeedUrl)
+              ? 'Calendar feed found. The app can load upcoming Canvas events.'
+              : 'Paste a Canvas calendar feed URL here or set a default in .env.'}
+          </Text>
+          <TextInput
+            value={calendarFeedUrl}
+            onChangeText={onCalendarFeedUrlChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+          />
+          <Text style={styles.settingDetail}>
+            {calendarState === 'ready'
+              ? `${calendarEvents.length} calendar items loaded`
+              : hasBackendConfig() && calendarFeedUrl
+                ? 'Calendar feed saved in Supabase. Connect or refresh to sync new items.'
+                : calendarMessage || 'No calendar feed loaded yet'}
+          </Text>
+        </View>
       </View>
 
-      <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
-        <Text style={styles.primaryButtonText}>Refresh Canvas now</Text>
-      </Pressable>
+      <View style={styles.actionRow}>
+        <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+          <Text style={styles.primaryButtonText}>Refresh Canvas now</Text>
+        </Pressable>
+        <Pressable style={styles.secondaryButtonWide} onPress={onSignOut}>
+          <Text style={styles.secondaryButtonText}>Log out</Text>
+        </Pressable>
+      </View>
     </ScrollView>
   );
 }
@@ -700,6 +1528,82 @@ function TaskDetailCard({
   );
 }
 
+function assignmentsToCalendarEvents(assignments: StudyPlannerAssignment[]): CalendarEvent[] {
+  return assignments.slice(0, 8).map((assignment) => ({
+    id: assignment.assignmentId,
+    title: `${assignment.title} [${assignment.courseName}]`,
+    startsAt: assignment.dueAt,
+    description: null,
+  }));
+}
+
+function calendarEventsToAssignments(events: CalendarEvent[]): StudyPlannerAssignment[] {
+  return events.map((event) => {
+    const { title, courseName } = splitCalendarEventTitle(event.title);
+
+    return {
+      assignmentId: event.id,
+      courseId: `calendar-${slugify(courseName)}`,
+      courseName,
+      title,
+      dueAt: event.startsAt,
+      pointsPossible: null,
+      submissionState: 'not_submitted',
+      manualOverrideState: null,
+      missing: false,
+    };
+  });
+}
+
+function splitCalendarEventTitle(rawTitle: string) {
+  const match = rawTitle.match(/^(.*)\s+\[(.+)\]\s*$/);
+  if (!match) {
+    return {
+      title: rawTitle,
+      courseName: 'Canvas course',
+    };
+  }
+
+  return {
+    title: match[1].trim(),
+    courseName: match[2].trim(),
+  };
+}
+
+function slugify(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function normalizeCalendarConnectError(error: unknown) {
+  const raw =
+    error instanceof Error ? error.message.trim() : 'Hosted calendar sync is unavailable.';
+
+  if (/Requested function was not found|NOT_FOUND|Failed to fetch/i.test(raw)) {
+    return 'Hosted calendar sync is not deployed yet.';
+  }
+
+  if (/Sign in to your Study Planner account/i.test(raw)) {
+    return raw;
+  }
+
+  return `Hosted calendar sync hit an error: ${raw}`;
+}
+
+function normalizeDirectCalendarError(error: unknown) {
+  const raw =
+    error instanceof Error ? error.message.trim() : 'Direct Canvas calendar mode failed.';
+
+  if (/Calendar proxy is not reachable/i.test(raw)) {
+    return 'Start the local calendar bridge with "npm run calendar-proxy", then try again.';
+  }
+
+  if (/Calendar proxy could not reach Canvas/i.test(raw)) {
+    return 'The Canvas calendar link could not be reached. Double-check the feed URL and try again.';
+  }
+
+  return `Direct calendar mode also failed: ${raw}`;
+}
+
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -815,6 +1719,14 @@ function formatTimestamp(timestamp: string) {
   return new Date(timestamp).toLocaleString();
 }
 
+function formatCalendarTime(timestamp: string | null) {
+  if (!timestamp) {
+    return 'No date';
+  }
+
+  return new Date(timestamp).toLocaleString();
+}
+
 const toneStyles = {
   mint: StyleSheet.create({
     number: { backgroundColor: '#DDF5EE' },
@@ -839,6 +1751,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 40,
     gap: 18,
+  },
+  loadingWrap: {
+    flex: 1,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
   },
   backgroundOrbTop: {
     position: 'absolute',
@@ -932,6 +1849,45 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '600',
   },
+  authModeRow: {
+    marginTop: 18,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  authModeButton: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#DDCFBE',
+    backgroundColor: '#F6EEE2',
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  authModeButtonActive: {
+    backgroundColor: '#21352C',
+    borderColor: '#21352C',
+  },
+  authModeButtonText: {
+    color: '#5C4D3F',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  authModeButtonTextActive: {
+    color: '#F9F3EA',
+  },
+  modePill: {
+    marginTop: 16,
+    alignSelf: 'flex-start',
+    backgroundColor: '#EFE4D5',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  modePillText: {
+    color: '#5F4F40',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   inputLabel: {
     marginTop: 18,
     color: '#6B5A4A',
@@ -983,6 +1939,10 @@ const styles = StyleSheet.create({
   primaryButtonDisabled: {
     opacity: 0.7,
   },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   primaryButtonTight: {
     backgroundColor: '#21352C',
     borderRadius: 16,
@@ -999,6 +1959,14 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingHorizontal: 18,
     justifyContent: 'center',
+  },
+  secondaryButtonWide: {
+    backgroundColor: '#EFE4D5',
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    justifyContent: 'center',
+    minWidth: 110,
+    alignItems: 'center',
   },
   secondaryButtonTight: {
     backgroundColor: '#EFE4D5',
@@ -1073,6 +2041,18 @@ const styles = StyleSheet.create({
   },
   bannerTextSuccess: {
     color: '#2C6A53',
+  },
+  loadingRow: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  loadingText: {
+    color: '#5B5145',
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '600',
   },
   sectionHeader: {
     marginTop: 10,
@@ -1296,6 +2276,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
   },
+  calendarRow: {
+    backgroundColor: '#F3ECE2',
+    borderRadius: 18,
+    padding: 14,
+    gap: 4,
+  },
+  calendarTitle: {
+    color: '#1F2A24',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  calendarTime: {
+    color: '#6B5C4E',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  calendarDescription: {
+    color: '#645749',
+    fontSize: 13,
+    lineHeight: 19,
+  },
   settingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1322,5 +2323,12 @@ const styles = StyleSheet.create({
   settingDivider: {
     height: 1,
     backgroundColor: '#EEE4D7',
+  },
+  settingsWarning: {
+    marginTop: 14,
+    color: '#8A5B22',
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: '600',
   },
 });

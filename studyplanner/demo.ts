@@ -59,7 +59,7 @@ const context = {
 const snapshot = createStudyPlannerSnapshot(scenario.assignments, context);
 
 console.log("");
-console.log(`StudyPlanner Demo: ${scenario.title}`);
+console.log(`Study Planner Demo: ${scenario.title}`);
 console.log(`Scenario key: ${scenario.name}`);
 console.log(`Now: ${fixtureNow.toISOString()}`);
 console.log(

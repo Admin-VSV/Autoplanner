@@ -1,6 +1,6 @@
-# StudyPlanner Backend Foundation
+# Study Planner Backend Foundation
 
-This repo contains the V1 backend foundation for StudyPlanner.
+This repo contains the V1 backend foundation for Study Planner.
 
 The backend is optimized for one promise:
 

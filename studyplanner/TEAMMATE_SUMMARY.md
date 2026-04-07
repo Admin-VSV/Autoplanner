@@ -1,10 +1,10 @@
-# StudyPlanner Part 3 Teammate Summary
+# Study Planner Part 3 Teammate Summary
 
 Here is the part 3 recommendation module handoff in short form.
 
 ## What Is Done
 
-I built the recommendation side of StudyPlanner V1:
+I built the recommendation side of Study Planner V1:
 
 - assignment eligibility filtering
 - importance scoring
@@ -49,17 +49,17 @@ const snapshot = createStudyPlannerSnapshot(assignments, {
 
 ## Files
 
-- [README.md](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/README.md)
+- [README.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/README.md)
   Quickstart for teammates.
-- [service.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/service.ts)
+- [service.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.ts)
   Main integration API.
-- [recommendation-engine.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/recommendation-engine.ts)
+- [recommendation-engine.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.ts)
   Core logic.
-- [fixtures.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/fixtures.ts)
+- [fixtures.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/fixtures.ts)
   Example students.
-- [demo.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/demo.ts)
+- [demo.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/demo.ts)
   Terminal demo.
-- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/Subha/Desktop/Coding%20Projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
+- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
   Full product spec.
 
 ## How To Run It

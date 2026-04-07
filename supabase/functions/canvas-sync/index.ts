@@ -1,9 +1,14 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { buildCorsPreflightResponse, corsHeaders } from "../shared/cors.ts";
 import { getEnv, requireEnv } from "../shared/env.ts";
 import { createSyncRun, markSyncFailure, runCanvasSyncForConnection } from "../shared/sync.ts";
 
 Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") {
+    return buildCorsPreflightResponse();
+  }
+
   try {
     const authHeader = request.headers.get("Authorization");
     if (!authHeader) {
@@ -84,6 +89,7 @@ function json(payload: unknown, status = 200) {
     status,
     headers: {
       "Content-Type": "application/json",
+      ...corsHeaders,
     },
   });
 }

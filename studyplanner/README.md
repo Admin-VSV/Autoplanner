@@ -1,6 +1,6 @@
-# StudyPlanner Recommendation Module
+# Study Planner Recommendation Module
 
-This folder contains the part 3 implementation for StudyPlanner:
+This folder contains the part 3 implementation for Study Planner:
 
 - recommendation scoring
 - top 3 task selection
@@ -76,19 +76,19 @@ Important fields:
 
 ## Files
 
-- [service.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/service.ts)
+- [service.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.ts)
   Main service wrapper for app/backend integration.
-- [recommendation-engine.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/recommendation-engine.ts)
+- [recommendation-engine.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.ts)
   Core ranking, top-3, reminder, and copy logic.
-- [fixtures.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/fixtures.ts)
+- [fixtures.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/fixtures.ts)
   Sample students for demoing and QA.
-- [demo.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/demo.ts)
+- [demo.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/demo.ts)
   Terminal demo output for scenarios.
-- [service.test.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/service.test.ts)
+- [service.test.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.test.ts)
   Service-level tests.
-- [recommendation-engine.test.ts](/Users/Subha/Desktop/Coding%20Projects/studyplanner/studyplanner/recommendation-engine.test.ts)
+- [recommendation-engine.test.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.test.ts)
   Lower-level engine behavior tests.
-- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/Subha/Desktop/Coding%20Projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
+- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
   Product spec and decision rules.
 
 ## Run The Demo
@@ -118,7 +118,7 @@ bun test studyplanner/recommendation-engine.test.ts studyplanner/service.test.ts
 
 ## Product Behavior Summary
 
-This module is tuned for the StudyPlanner V1 promise:
+This module is tuned for the Study Planner V1 promise:
 
 > Never miss important assignments again.
 

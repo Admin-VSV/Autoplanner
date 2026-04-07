@@ -10,7 +10,7 @@ max_rows = 1000
 [db]
 port = 54322
 shadow_port = 54320
-major_version = 15
+major_version = 17
 
 [studio]
 enabled = true
@@ -33,6 +33,9 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.canvas-oauth-callback]
+verify_jwt = false
+
+[functions.calendar-feed-sync]
 verify_jwt = false
 
 [functions.scheduled-sync]
