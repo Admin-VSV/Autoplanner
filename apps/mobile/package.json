@@ -1,0 +1,9 @@
+{
+  "name": "@studyplanner/mobile",
+  "private": true,
+  "scripts": {
+    "start": "npm --prefix ../.. run start",
+    "web": "npm --prefix ../.. run web",
+    "typecheck": "npm --prefix ../.. run typecheck"
+  }
+}

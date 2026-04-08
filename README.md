@@ -36,6 +36,25 @@ The backend is optimized for one promise:
 - `docs/mobile-oauth-wiring.md`: Expo handoff doc for frontend Canvas connect flow
 - `docs/backend-plan.md`: implementation plan with architecture, failure modes, and deferred scope
 
+## Final app structure
+
+To avoid branch drift between root-app and monorepo layouts, this repo now keeps a single
+mobile implementation with a compatibility entry at `apps/mobile/`.
+
+- Root app entry stays at `App.tsx` for Expo compatibility.
+- `apps/mobile/App.tsx` and `apps/mobile/index.ts` delegate to the same root app entry.
+- Use `npm run mobile:start` when teammates expect the `apps/mobile` layout.
+
+## Frontend/backend contract
+
+Frontend reads should use RPC contracts instead of direct table access:
+
+- `get_dashboard_feed(limit_count)` for actionable dashboard rows
+- `get_canvas_connection_status()` for sync status
+- `get_canvas_connection_details()` for sync status plus `canvas_domain`
+
+Direct reads from protected tables like `canvas_connections` are not stable for authenticated app clients.
+
 ## OAuth flow
 
 1. App signs the user into Supabase.

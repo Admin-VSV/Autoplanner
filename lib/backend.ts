@@ -7,29 +7,17 @@ import type {
   ManualOverrideState,
   StudyPlannerAssignment,
 } from '../studyplanner/recommendation-engine';
+import type {
+  CanvasConnectionDetailsRow,
+  CanvasConnectionStatusRow,
+  DashboardFeedRow,
+} from './contracts';
 
 WebBrowser.maybeCompleteAuthSession();
 
 const DEFAULT_SUPABASE_URL = 'https://ywnnxsfztmjmpyauzlry.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3bm54c2Z6dG1qbXB5YXV6bHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjU5NjMsImV4cCI6MjA5MTAwMTk2M30.a63zuz0Yvo6z52hXQb8h73lUpSu_n8k0RyDyXuJyELk';
-
-type DashboardCandidateRow = {
-  id: string;
-  course_id: string;
-  course_name: string;
-  name: string;
-  due_at: string | null;
-  points_possible: number | null;
-  canvas_submission_state: string | null;
-  override_status: string | null;
-  missing: boolean | null;
-};
-
-type ConnectionRow = {
-  canvas_domain: string;
-  last_synced_at: string | null;
-};
 
 type CalendarConnectionRow = {
   feed_url: string;
@@ -256,37 +244,45 @@ export async function connectCanvasAndSync(canvasDomain: string) {
 
 export async function loadBackendSnapshot(): Promise<BackendSnapshot> {
   const client = getBackendClient();
-  const session = await requireStudentSession();
+  await requireStudentSession();
 
-  const { data: connection, error: connectionError } = await client
-    .from('canvas_connections')
-    .select('canvas_domain,last_synced_at')
-    .eq('user_id', session.user.id)
-    .eq('is_active', true)
-    .maybeSingle<ConnectionRow>();
-
-  if (connectionError) {
-    throw new Error(connectionError.message);
-  }
-
-  const { data: assignments, error: assignmentsError } = await client
-    .from('dashboard_assignment_candidates')
-    .select(
-      'id,course_id,course_name,name,due_at,points_possible,canvas_submission_state,override_status,missing',
-    )
-    .eq('user_id', session.user.id)
-    .order('computed_importance_score', { ascending: false })
-    .limit(40)
-    .returns<DashboardCandidateRow[]>();
+  const { data: assignments, error: assignmentsError } = await client.rpc(
+    'get_dashboard_feed',
+    {
+      limit_count: 40,
+    },
+  );
 
   if (assignmentsError) {
     throw new Error(assignmentsError.message);
   }
 
+  const { data: connectionDetails, error: connectionDetailsError } = await client.rpc(
+    'get_canvas_connection_details',
+  );
+
+  if (connectionDetailsError) {
+    throw new Error(connectionDetailsError.message);
+  }
+
+  const detailsRow = (connectionDetails?.[0] ?? null) as CanvasConnectionDetailsRow | null;
+
+  const { data: connectionStatus, error: connectionStatusError } = await client.rpc(
+    'get_canvas_connection_status',
+  );
+
+  if (connectionStatusError) {
+    throw new Error(connectionStatusError.message);
+  }
+
+  const statusRow =
+    (connectionStatus?.[0] as CanvasConnectionStatusRow | undefined) ??
+    detailsRow;
+
   return {
-    assignments: (assignments ?? []).map(mapCandidateToAssignment),
-    lastSyncAt: connection?.last_synced_at ?? null,
-    canvasDomain: connection?.canvas_domain ?? null,
+    assignments: ((assignments ?? []) as DashboardFeedRow[]).map(mapCandidateToAssignment),
+    lastSyncAt: statusRow?.last_synced_at ?? null,
+    canvasDomain: detailsRow?.canvas_domain ?? null,
   };
 }
 
@@ -380,7 +376,7 @@ export async function markCalendarAssignmentOverride(
   }
 }
 
-function mapCandidateToAssignment(row: DashboardCandidateRow): StudyPlannerAssignment {
+function mapCandidateToAssignment(row: DashboardFeedRow): StudyPlannerAssignment {
   return {
     assignmentId: row.id,
     courseId: row.course_id,
