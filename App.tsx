@@ -44,12 +44,58 @@ import type {
   StudyPlannerAssignment,
 } from './studyplanner/recommendation-engine';
 
-type Screen = 'auth' | 'onboarding' | 'connect' | 'dashboard' | 'settings';
+type PlannerScreen = 'home' | 'today' | 'upcoming' | 'signals' | 'reminders';
+type Screen = 'auth' | 'onboarding' | 'connect' | PlannerScreen | 'tutorial' | 'settings';
 type SyncState = 'idle' | 'connecting' | 'syncing' | 'partial' | 'error';
 type DataMode = 'demo' | 'calendar' | 'live';
 type AuthMode = 'sign_in' | 'sign_up';
 type AuthState = 'checking' | 'signed_out' | 'signed_in' | 'demo';
 type CalendarConnectionMode = 'backend' | 'direct';
+type ClassSignal = {
+  name: string;
+  count: string;
+  note: string;
+  accent: string;
+};
+type UpcomingAssignment = {
+  assignmentId: string;
+  courseName: string;
+  title: string;
+  dueAt: string | null;
+  assignmentState: StudyPlannerAssignment['submissionState'];
+};
+
+const SECTION_TABS: Array<{
+  screen: Exclude<PlannerScreen, 'home'>;
+  label: string;
+  kicker: string;
+  homeDescription: string;
+}> = [
+  {
+    screen: 'today',
+    label: 'What matters today',
+    kicker: 'Top 3',
+    homeDescription: 'Your strongest moves today, without the panic spiral.',
+  },
+  {
+    screen: 'upcoming',
+    label: 'Upcoming assignments',
+    kicker: 'Canvas feed',
+    homeDescription: 'A calmer look at what is coming up next from Canvas.',
+  },
+  {
+    screen: 'signals',
+    label: 'Fast signals',
+    kicker: 'No clutter',
+    homeDescription: 'Quick class-by-class signals so you can scan what needs attention.',
+  },
+  {
+    screen: 'reminders',
+    label: 'Reminders',
+    kicker: 'Useful nudges',
+    homeDescription: 'See the reminders worth sending, without notification spam.',
+  },
+];
 
 const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
   ...assignment,
@@ -112,6 +158,14 @@ export default function App() {
 
   const selectedTask =
     snapshot.topThree.find((task) => task.assignmentId === selectedTaskId) ?? null;
+  const classSignals = useMemo(
+    () => buildClassSummary(snapshot.rankedAssignments),
+    [snapshot.rankedAssignments],
+  );
+  const upcomingAssignments = useMemo(
+    () => buildUpcomingAssignments(assignments),
+    [assignments],
+  );
 
   useEffect(() => {
     if (!hasBackendConfig()) {
@@ -206,7 +260,7 @@ export default function App() {
             setDataMode('live');
             setCalendarState('idle');
             setCalendarMessage('');
-            setScreen('dashboard');
+            setScreen('home');
             setHasRestoredRemoteSource(true);
             return;
           }
@@ -225,7 +279,7 @@ export default function App() {
             setCalendarConnectionMode('backend');
             setCalendarState('ready');
             setCalendarMessage('');
-            setScreen('dashboard');
+            setScreen('home');
           }
         }
       } finally {
@@ -347,7 +401,7 @@ export default function App() {
         ? `${reason} Study Planner switched to direct calendar mode on this device so you can keep testing.`
         : '',
     );
-    setScreen('dashboard');
+    setScreen('home');
   }
 
   async function handleCanvasConnect() {
@@ -389,7 +443,7 @@ export default function App() {
             setDataMode('calendar');
             setSyncState('idle');
             setSyncMessage('');
-            setScreen('dashboard');
+            setScreen('home');
             return;
           } catch (error) {
             const backendMessage = normalizeCalendarConnectError(error);
@@ -421,7 +475,7 @@ export default function App() {
         setSyncMessage(
           'Canvas API sync is not configured yet, so this is running in demo mode for now.',
         );
-        setScreen('dashboard');
+        setScreen('home');
         return;
       }
 
@@ -439,7 +493,7 @@ export default function App() {
       setDataMode('live');
       setSyncState('idle');
       setSyncMessage('');
-      setScreen('dashboard');
+      setScreen('home');
     } catch (error) {
       setCalendarMessage(
         error instanceof Error ? error.message : 'Could not load the Canvas calendar feed.',
@@ -658,7 +712,8 @@ export default function App() {
           calendarEvents={calendarEvents}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onNotificationsChange={setNotificationsEnabled}
-          onBack={() => setScreen('dashboard')}
+          onOpenTutorial={() => setScreen('tutorial')}
+          onBack={() => setScreen('home')}
           onRefresh={handleRefresh}
           onSignOut={handleSignOut}
         />
@@ -666,22 +721,60 @@ export default function App() {
     );
   }
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
-      <View style={styles.backgroundOrbTop} />
-      <View style={styles.backgroundOrbBottom} />
-        <DashboardScreen
+  if (screen === 'home') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <HomeScreen
+          studentName={studentName}
+          snapshot={snapshot}
+          dataMode={dataMode}
+          calendarConnectionMode={calendarConnectionMode}
+          syncState={syncState}
+          syncMessage={syncMessage}
+          calendarEvents={calendarEvents}
+          upcomingAssignments={upcomingAssignments}
+          classSignals={classSignals}
+          onOpenSection={(nextScreen) => setScreen(nextScreen)}
+          onOpenTutorial={() => setScreen('tutorial')}
+          onRefresh={handleRefresh}
+          onOpenSettings={() => setScreen('settings')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'tutorial') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <TutorialScreen
+          onNavigate={setScreen}
+          onOpenSettings={() => setScreen('settings')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'today') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <TodayScreen
           studentName={studentName}
           snapshot={snapshot}
           syncState={syncState}
           syncMessage={syncMessage}
           dataMode={dataMode}
           calendarConnectionMode={calendarConnectionMode}
-          calendarState={calendarState}
-          calendarMessage={calendarMessage}
-          calendarEvents={calendarEvents}
           selectedTask={selectedTask}
+          onNavigate={setScreen}
           onOpenTask={setSelectedTaskId}
           onCloseTask={() => setSelectedTaskId(null)}
           onDone={(assignmentId) => {
@@ -693,6 +786,87 @@ export default function App() {
           onRefresh={handleRefresh}
           onOpenSettings={() => setScreen('settings')}
         />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'upcoming') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <UpcomingAssignmentsScreen
+          dataMode={dataMode}
+          calendarConnectionMode={calendarConnectionMode}
+          calendarState={calendarState}
+          calendarMessage={calendarMessage}
+          calendarEvents={calendarEvents}
+          upcomingAssignments={upcomingAssignments}
+          onNavigate={setScreen}
+          onRefresh={handleRefresh}
+          onOpenSettings={() => setScreen('settings')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'signals') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <SignalsScreen
+          snapshot={snapshot}
+          classSignals={classSignals}
+          dataMode={dataMode}
+          calendarConnectionMode={calendarConnectionMode}
+          onNavigate={setScreen}
+          onRefresh={handleRefresh}
+          onOpenSettings={() => setScreen('settings')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'reminders') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <RemindersScreen
+          snapshot={snapshot}
+          notificationsEnabled={notificationsEnabled}
+          onNavigate={setScreen}
+          onRefresh={handleRefresh}
+          onOpenSettings={() => setScreen('settings')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar style="dark" />
+      <View style={styles.backgroundOrbTop} />
+      <View style={styles.backgroundOrbBottom} />
+      <HomeScreen
+        studentName={studentName}
+        snapshot={snapshot}
+        dataMode={dataMode}
+        calendarConnectionMode={calendarConnectionMode}
+        syncState={syncState}
+        syncMessage={syncMessage}
+        calendarEvents={calendarEvents}
+        upcomingAssignments={upcomingAssignments}
+        classSignals={classSignals}
+        onOpenSection={(nextScreen) => setScreen(nextScreen)}
+        onOpenTutorial={() => setScreen('tutorial')}
+        onRefresh={handleRefresh}
+        onOpenSettings={() => setScreen('settings')}
+      />
     </SafeAreaView>
   );
 }
@@ -1016,17 +1190,239 @@ function ConnectCanvasScreen({
   );
 }
 
-function DashboardScreen({
+function HomeScreen({
+  studentName,
+  snapshot,
+  dataMode,
+  calendarConnectionMode,
+  syncState,
+  syncMessage,
+  calendarEvents,
+  upcomingAssignments,
+  classSignals,
+  onOpenSection,
+  onOpenTutorial,
+  onRefresh,
+  onOpenSettings,
+}: {
+  studentName: string;
+  snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
+  dataMode: DataMode;
+  calendarConnectionMode: CalendarConnectionMode;
+  syncState: SyncState;
+  syncMessage: string;
+  calendarEvents: CalendarEvent[];
+  upcomingAssignments: UpcomingAssignment[];
+  classSignals: ClassSignal[];
+  onOpenSection: (screen: Exclude<PlannerScreen, 'home'>) => void;
+  onOpenTutorial: () => void;
+  onRefresh: () => void;
+  onOpenSettings: () => void;
+}) {
+  const syncBanner = buildSyncBanner(snapshot.meta.syncFreshness, syncState, syncMessage);
+  const nextUpcoming = calendarEvents[0] ?? null;
+  const strongestMove = snapshot.topThree[0] ?? null;
+
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <HeaderBadge label="Study Planner" actionLabel="Settings" onPress={onOpenSettings} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>HOME BASE</Text>
+        <Text style={styles.heroTitle}>Choose the view that matches your headspace.</Text>
+        <Text style={styles.heroBody}>
+          One calm place for what matters today, what is coming up, the fast signals,
+          and the reminders worth sending.
+        </Text>
+
+        <View style={styles.modePill}>
+          <Text style={styles.modePillText}>
+            {dataMode === 'live'
+              ? 'Live Canvas data'
+              : dataMode === 'calendar'
+                ? calendarConnectionMode === 'direct'
+                  ? 'Canvas calendar feed | direct device mode'
+                  : 'Canvas calendar feed'
+                : 'Demo preview data'}
+          </Text>
+        </View>
+
+        <View style={styles.heroActions}>
+          <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+            <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
+          </Pressable>
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => onOpenSection('today')}
+          >
+            <Text style={styles.secondaryButtonText}>Open today</Text>
+          </Pressable>
+        </View>
+
+        <Pressable style={styles.inlineTextButton} onPress={onOpenTutorial}>
+          <Text style={styles.inlineTextButtonText}>Take the quick tour</Text>
+        </Pressable>
+      </View>
+
+      {syncBanner ? <StatusBanner tone={syncBanner.tone} text={syncBanner.text} /> : null}
+
+      <SectionTitle kicker="Views" title={`Pick where you want to focus, ${studentName}`} />
+
+      <View style={styles.homeCardGrid}>
+        <HomeShortcutCard
+          kicker="Top 3"
+          title="What matters today"
+          body="Your strongest moves today, without the panic spiral."
+          value={String(snapshot.topThree.length)}
+          detail={strongestMove ? strongestMove.title : 'No strong task yet'}
+          onPress={() => onOpenSection('today')}
+        />
+        <HomeShortcutCard
+          kicker="Canvas feed"
+          title="Upcoming assignments"
+          body="A calmer look at what is coming up next from Canvas."
+          value={String(calendarEvents.length || upcomingAssignments.length)}
+          detail={nextUpcoming ? nextUpcoming.title : 'Nothing upcoming yet'}
+          onPress={() => onOpenSection('upcoming')}
+        />
+        <HomeShortcutCard
+          kicker="No clutter"
+          title="Fast signals"
+          body="Quick class-by-class signals so you can scan what needs attention."
+          value={String(classSignals.length)}
+          detail={classSignals[0]?.name ?? 'No class signal yet'}
+          onPress={() => onOpenSection('signals')}
+        />
+        <HomeShortcutCard
+          kicker="Useful nudges"
+          title="Reminders"
+          body="See the reminders worth sending, without notification spam."
+          value={String(snapshot.reminders.length)}
+          detail={snapshot.reminders[0]?.message ?? 'Quiet until it matters'}
+          onPress={() => onOpenSection('reminders')}
+        />
+        <HomeShortcutCard
+          kicker="Quick tour"
+          title="Learn the buttons"
+          body="A simple walkthrough of what each main button and view actually does."
+          value="Guide"
+          detail="Best for first-time demos and new users"
+          onPress={onOpenTutorial}
+        />
+      </View>
+
+      <View style={styles.panelCard}>
+        <Text style={styles.settingTitle}>Right now</Text>
+        <Text style={styles.settingDetail}>
+          {strongestMove
+            ? `Best next move: ${strongestMove.title}`
+            : snapshot.emptyState?.detail ?? 'You are in good shape right now.'}
+        </Text>
+        <Text style={styles.settingDetail}>
+          {nextUpcoming
+            ? `Next from Canvas: ${nextUpcoming.title}`
+            : 'Add or refresh your Canvas feed to keep the home view current.'}
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
+
+function TutorialScreen({
+  onNavigate,
+  onOpenSettings,
+}: {
+  onNavigate: (screen: Screen) => void;
+  onOpenSettings: () => void;
+}) {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <PlannerHeader title="Quick tour" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>HOW STUDY PLANNER WORKS</Text>
+        <Text style={styles.heroTitle}>A fast tutorial for what every main button does.</Text>
+        <Text style={styles.heroBody}>
+          This tour keeps the app easy to demo. It explains the real controls students
+          will use, without forcing them through a long walkthrough every time.
+        </Text>
+      </View>
+
+      <SectionTitle kicker="Core controls" title="Start here before you demo the flow" />
+
+      <View style={styles.tutorialList}>
+        <TutorialStepCard
+          label="Home"
+          detail="Returns you to the main chooser screen so you can switch between views quickly."
+        />
+        <TutorialStepCard
+          label="Settings"
+          detail="Lets you update the Canvas calendar feed URL, control reminders, refresh, and log out."
+        />
+        <TutorialStepCard
+          label="Refresh Canvas"
+          detail="Pulls the latest assignment dates so the app can rebuild what matters most right now."
+        />
+        <TutorialStepCard
+          label="Connect Canvas calendar"
+          detail="Saves the student's personal Canvas calendar feed and loads real upcoming assignment dates."
+        />
+      </View>
+
+      <SectionTitle kicker="Main views" title="What each section is for" />
+
+      <View style={styles.tutorialList}>
+        <TutorialStepCard
+          label="What matters today"
+          detail="Shows the top 3 tasks that deserve attention first, using the existing recommendation logic."
+        />
+        <TutorialStepCard
+          label="Upcoming assignments"
+          detail="Shows the calmer full list of what is coming up from the Canvas feed."
+        />
+        <TutorialStepCard
+          label="Fast signals"
+          detail="Gives the quick class-by-class scan so students can spot where the pressure is building."
+        />
+        <TutorialStepCard
+          label="Reminders"
+          detail="Shows the nudges the app thinks are worth sending, without cluttering everything else."
+        />
+      </View>
+
+      <SectionTitle kicker="Task actions" title="What the task buttons do" />
+
+      <View style={styles.tutorialList}>
+        <TutorialStepCard
+          label="Mark done"
+          detail="Tells Study Planner the work is finished so it drops out of the daily focus list."
+        />
+        <TutorialStepCard
+          label="Already submitted"
+          detail="Use this when Canvas has not caught up yet but the student already turned it in."
+        />
+        <TutorialStepCard
+          label="Tabs across the top"
+          detail="Once you are inside a section, the top tabs let you jump between views without returning home first."
+        />
+      </View>
+
+      <Pressable style={styles.primaryButton} onPress={() => onNavigate('home')}>
+        <Text style={styles.primaryButtonText}>Back to home</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function TodayScreen({
   studentName,
   snapshot,
   syncState,
   syncMessage,
   dataMode,
   calendarConnectionMode,
-  calendarState,
-  calendarMessage,
-  calendarEvents,
   selectedTask,
+  onNavigate,
   onOpenTask,
   onCloseTask,
   onDone,
@@ -1040,10 +1436,8 @@ function DashboardScreen({
   syncMessage: string;
   dataMode: DataMode;
   calendarConnectionMode: CalendarConnectionMode;
-  calendarState: 'idle' | 'loading' | 'ready' | 'error';
-  calendarMessage: string;
-  calendarEvents: CalendarEvent[];
   selectedTask: RankedAssignment | null;
+  onNavigate: (screen: Screen) => void;
   onOpenTask: (assignmentId: string) => void;
   onCloseTask: () => void;
   onDone: (assignmentId: string) => void;
@@ -1051,15 +1445,11 @@ function DashboardScreen({
   onRefresh: () => void;
   onOpenSettings: () => void;
 }) {
-  const classes = buildClassSummary(snapshot.rankedAssignments);
   const syncBanner = buildSyncBanner(snapshot.meta.syncFreshness, syncState, syncMessage);
 
   return (
-    <ScrollView
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.content}
-    >
-      <HeaderBadge label="Today" actionLabel="Settings" onPress={onOpenSettings} />
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <PlannerHeader title="What matters today" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
 
       <View style={styles.heroCard}>
         <Text style={styles.eyebrow}>TOP 3 FOR {studentName.toUpperCase()}</Text>
@@ -1094,17 +1484,9 @@ function DashboardScreen({
             detail={`${snapshot.meta.maxDailyPushes} daily max`}
           />
         </View>
-
-        <View style={styles.heroActions}>
-          <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
-            <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
-          </Pressable>
-          <Pressable style={styles.secondaryButton} onPress={onOpenSettings}>
-            <Text style={styles.secondaryButtonText}>Settings</Text>
-          </Pressable>
-        </View>
       </View>
 
+      <SectionTabs currentScreen="today" onNavigate={onNavigate} />
       {syncBanner ? <StatusBanner tone={syncBanner.tone} text={syncBanner.text} /> : null}
 
       <SectionTitle kicker="Today" title="The top 3 tasks to protect your week" />
@@ -1145,21 +1527,251 @@ function DashboardScreen({
           onSubmitted={() => onSubmitted(selectedTask.assignmentId)}
         />
       ) : null}
+    </ScrollView>
+  );
+}
 
-      <SectionTitle kicker="Classes" title="Fast signals without the clutter" />
+function UpcomingAssignmentsScreen({
+  dataMode,
+  calendarConnectionMode,
+  calendarState,
+  calendarMessage,
+  calendarEvents,
+  upcomingAssignments,
+  onNavigate,
+  onRefresh,
+  onOpenSettings,
+}: {
+  dataMode: DataMode;
+  calendarConnectionMode: CalendarConnectionMode;
+  calendarState: 'idle' | 'loading' | 'ready' | 'error';
+  calendarMessage: string;
+  calendarEvents: CalendarEvent[];
+  upcomingAssignments: UpcomingAssignment[];
+  onNavigate: (screen: Screen) => void;
+  onRefresh: () => void;
+  onOpenSettings: () => void;
+}) {
+  const hasCalendarEvents = calendarEvents.length > 0;
+  const nextCalendarEvent = hasCalendarEvents ? calendarEvents[0] : null;
+  const nextAssignment = hasCalendarEvents ? null : upcomingAssignments[0];
+  const nextUpcomingReadyLabel =
+    nextCalendarEvent?.startsAt || nextAssignment?.dueAt ? 'Ready' : 'Quiet';
+  const nextUpcomingTime = formatCalendarTime(
+    nextCalendarEvent?.startsAt ?? nextAssignment?.dueAt ?? null,
+  );
 
-      <View style={styles.classGrid}>
-        {classes.map((item) => (
-          <View key={item.name} style={styles.classCard}>
-            <View style={[styles.classAccent, { backgroundColor: item.accent }]} />
-            <Text style={styles.className}>{item.name}</Text>
-            <Text style={styles.classGrade}>{item.count}</Text>
-            <Text style={styles.classNote}>{item.note}</Text>
-          </View>
-        ))}
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <PlannerHeader title="Upcoming assignments" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>CANVAS FEED</Text>
+        <Text style={styles.heroTitle}>See what is coming up before it sneaks up on you.</Text>
+        <Text style={styles.heroBody}>
+          This view pulls the upcoming assignment dates into one calmer list, so you do
+          not have to bounce between classes to figure out the week.
+        </Text>
+
+        <View style={styles.metricsRow}>
+          <MetricCard
+            label="Upcoming"
+            value={String(hasCalendarEvents ? calendarEvents.length : upcomingAssignments.length)}
+            detail="items in view"
+          />
+          <MetricCard
+            label="Source"
+            value={dataMode === 'calendar' ? 'Feed' : dataMode === 'live' ? 'Live' : 'Demo'}
+            detail={
+              dataMode === 'calendar' && calendarConnectionMode === 'direct'
+                ? 'device mode'
+                : 'current mode'
+            }
+          />
+          <MetricCard
+            label="Next due"
+            value={nextUpcomingReadyLabel}
+            detail={nextCalendarEvent || nextAssignment ? nextUpcomingTime : 'no due date yet'}
+          />
+        </View>
       </View>
 
-      <SectionTitle kicker="Reminders" title="Useful nudges, not notification spam" />
+      <SectionTabs currentScreen="upcoming" onNavigate={onNavigate} />
+
+      <View style={styles.panelCard}>
+        {calendarState === 'loading' ? (
+          <Text style={styles.reminderEmpty}>{calendarMessage}</Text>
+        ) : calendarState === 'error' ? (
+          <Text style={styles.settingsWarning}>{calendarMessage}</Text>
+        ) : hasCalendarEvents ? (
+          calendarEvents.map((event) => (
+            <UpcomingItemCard
+              key={event.id}
+              title={event.title}
+              subtitle="From your Canvas calendar feed"
+              dueText={formatCalendarTime(event.startsAt)}
+            />
+          ))
+        ) : upcomingAssignments.length > 0 ? (
+          upcomingAssignments.map((assignment) => (
+            <UpcomingItemCard
+              key={assignment.assignmentId}
+              title={assignment.title}
+              subtitle={`${assignment.courseName} | ${formatSubmissionState(
+                assignment.assignmentState,
+              )}`}
+              dueText={formatCalendarTime(assignment.dueAt)}
+            />
+          ))
+        ) : (
+          <Text style={styles.reminderEmpty}>
+            Add your Canvas calendar feed URL in setup or settings to surface dates here.
+          </Text>
+        )}
+      </View>
+
+      <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+        <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function SignalsScreen({
+  snapshot,
+  classSignals,
+  dataMode,
+  calendarConnectionMode,
+  onNavigate,
+  onRefresh,
+  onOpenSettings,
+}: {
+  snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
+  classSignals: ClassSignal[];
+  dataMode: DataMode;
+  calendarConnectionMode: CalendarConnectionMode;
+  onNavigate: (screen: Screen) => void;
+  onRefresh: () => void;
+  onOpenSettings: () => void;
+}) {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <PlannerHeader title="Fast signals" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>NO CLUTTER</Text>
+        <Text style={styles.heroTitle}>Fast signals without the clutter.</Text>
+        <Text style={styles.heroBody}>
+          This is the quick scan view. Which classes are active, which one feels loudest,
+          and whether your sync still looks trustworthy.
+        </Text>
+
+        <View style={styles.metricsRow}>
+          <MetricCard
+            label="Classes"
+            value={String(classSignals.length)}
+            detail="in play"
+          />
+          <MetricCard
+            label="Freshness"
+            value={describeFreshness(snapshot.meta.syncFreshness).split('.')[0]}
+            detail="sync trust"
+          />
+          <MetricCard
+            label="Source"
+            value={dataMode === 'calendar' ? 'Feed' : dataMode === 'live' ? 'Live' : 'Demo'}
+            detail={
+              dataMode === 'calendar' && calendarConnectionMode === 'direct'
+                ? 'device mode'
+                : 'current mode'
+            }
+          />
+        </View>
+      </View>
+
+      <SectionTabs currentScreen="signals" onNavigate={onNavigate} />
+
+      <View style={styles.panelCard}>
+        <Text style={styles.settingTitle}>Quick read</Text>
+        <Text style={styles.settingDetail}>
+          {classSignals.length > 0
+            ? `${classSignals[0].name} is the loudest signal right now.`
+            : snapshot.emptyState?.detail ?? 'No strong class signal right now.'}
+        </Text>
+      </View>
+
+      <View style={styles.classGrid}>
+        {classSignals.length > 0 ? (
+          classSignals.map((item) => (
+            <View key={item.name} style={styles.classCard}>
+              <View style={[styles.classAccent, { backgroundColor: item.accent }]} />
+              <Text style={styles.className}>{item.name}</Text>
+              <Text style={styles.classGrade}>{item.count}</Text>
+              <Text style={styles.classNote}>{item.note}</Text>
+            </View>
+          ))
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>Signals will show up here once work lands.</Text>
+            <Text style={styles.emptyBody}>
+              Connect or refresh Canvas to build the class-by-class scan view.
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+        <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function RemindersScreen({
+  snapshot,
+  notificationsEnabled,
+  onNavigate,
+  onRefresh,
+  onOpenSettings,
+}: {
+  snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
+  notificationsEnabled: boolean;
+  onNavigate: (screen: Screen) => void;
+  onRefresh: () => void;
+  onOpenSettings: () => void;
+}) {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <PlannerHeader title="Reminders" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>USEFUL NUDGES</Text>
+        <Text style={styles.heroTitle}>Reminders should help, not become wallpaper.</Text>
+        <Text style={styles.heroBody}>
+          This view keeps the nudge logic visible so the app stays trustworthy and does
+          not turn into just another noisy notification source.
+        </Text>
+
+        <View style={styles.metricsRow}>
+          <MetricCard
+            label="Ready now"
+            value={String(snapshot.reminders.length)}
+            detail="safe nudges"
+          />
+          <MetricCard
+            label="Daily max"
+            value={String(snapshot.meta.maxDailyPushes)}
+            detail="cap"
+          />
+          <MetricCard
+            label="Notifications"
+            value={notificationsEnabled ? 'On' : 'Off'}
+            detail="student choice"
+          />
+        </View>
+      </View>
+
+      <SectionTabs currentScreen="reminders" onNavigate={onNavigate} />
 
       <View style={styles.panelCard}>
         {snapshot.reminders.length > 0 ? (
@@ -1171,38 +1783,15 @@ function DashboardScreen({
           ))
         ) : (
           <Text style={styles.reminderEmpty}>
-            No reminder should fire right now. That keeps the app quiet until it can
-            be useful again.
+            No reminder should fire right now. That keeps the app quiet until it can be
+            useful again.
           </Text>
         )}
       </View>
 
-      <SectionTitle kicker="Calendar" title="Upcoming items from your Canvas feed" />
-
-      <View style={styles.panelCard}>
-        {calendarState === 'loading' ? (
-          <Text style={styles.reminderEmpty}>{calendarMessage}</Text>
-        ) : calendarState === 'error' ? (
-          <Text style={styles.settingsWarning}>{calendarMessage}</Text>
-        ) : calendarEvents.length > 0 ? (
-          calendarEvents.map((event) => (
-            <View key={event.id} style={styles.calendarRow}>
-              <Text style={styles.calendarTitle}>{event.title}</Text>
-              <Text style={styles.calendarTime}>{formatCalendarTime(event.startsAt)}</Text>
-              {event.description ? (
-                <Text style={styles.calendarDescription} numberOfLines={2}>
-                  {event.description}
-                </Text>
-              ) : null}
-            </View>
-          ))
-        ) : (
-          <Text style={styles.reminderEmpty}>
-            Add your Canvas calendar feed URL in setup or settings to surface dates
-            here.
-          </Text>
-        )}
-      </View>
+      <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
+        <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -1220,6 +1809,7 @@ function SettingsScreen({
   calendarEvents,
   onCalendarFeedUrlChange,
   onNotificationsChange,
+  onOpenTutorial,
   onBack,
   onRefresh,
   onSignOut,
@@ -1236,6 +1826,7 @@ function SettingsScreen({
   calendarEvents: CalendarEvent[];
   onCalendarFeedUrlChange: (value: string) => void;
   onNotificationsChange: (value: boolean) => void;
+  onOpenTutorial: () => void;
   onBack: () => void;
   onRefresh: () => void;
   onSignOut: () => void;
@@ -1344,6 +1935,10 @@ function SettingsScreen({
           <Text style={styles.secondaryButtonText}>Log out</Text>
         </Pressable>
       </View>
+
+      <Pressable style={styles.inlineTextButton} onPress={onOpenTutorial}>
+        <Text style={styles.inlineTextButtonText}>Open the quick tutorial</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -1366,6 +1961,131 @@ function HeaderBadge({
       <Pressable style={styles.profileBadge} onPress={onPress}>
         <Text style={styles.profileBadgeText}>{actionLabel}</Text>
       </Pressable>
+    </View>
+  );
+}
+
+function PlannerHeader({
+  title,
+  onOpenHome,
+  onOpenSettings,
+}: {
+  title: string;
+  onOpenHome: () => void;
+  onOpenSettings: () => void;
+}) {
+  return (
+    <View style={styles.headerRow}>
+      <View style={styles.plannerHeaderTop}>
+        <Pressable style={styles.profileBadge} onPress={onOpenHome}>
+          <Text style={styles.profileBadgeText}>Home</Text>
+        </Pressable>
+        <View style={styles.plannerHeaderPill}>
+          <Text style={styles.plannerHeaderPillText}>{title}</Text>
+        </View>
+      </View>
+
+      <Pressable style={styles.profileBadge} onPress={onOpenSettings}>
+        <Text style={styles.profileBadgeText}>Settings</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function SectionTabs({
+  currentScreen,
+  onNavigate,
+}: {
+  currentScreen: Exclude<PlannerScreen, 'home'>;
+  onNavigate: (screen: Screen) => void;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.tabRow}
+    >
+      {SECTION_TABS.map((tab) => {
+        const isActive = tab.screen === currentScreen;
+
+        return (
+          <Pressable
+            key={tab.screen}
+            style={[styles.tabButton, isActive && styles.tabButtonActive]}
+            onPress={() => onNavigate(tab.screen)}
+          >
+            <Text
+              style={[styles.tabButtonText, isActive && styles.tabButtonTextActive]}
+            >
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+function HomeShortcutCard({
+  kicker,
+  title,
+  body,
+  value,
+  detail,
+  onPress,
+}: {
+  kicker: string;
+  title: string;
+  body: string;
+  value: string;
+  detail: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable style={styles.homeShortcutCard} onPress={onPress}>
+      <Text style={styles.homeShortcutKicker}>{kicker}</Text>
+      <Text style={styles.homeShortcutTitle}>{title}</Text>
+      <Text style={styles.homeShortcutBody}>{body}</Text>
+
+      <View style={styles.homeShortcutFooter}>
+        <Text style={styles.homeShortcutValue}>{value}</Text>
+        <Text style={styles.homeShortcutDetail} numberOfLines={2}>
+          {detail}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function UpcomingItemCard({
+  title,
+  subtitle,
+  dueText,
+}: {
+  title: string;
+  subtitle: string;
+  dueText: string;
+}) {
+  return (
+    <View style={styles.upcomingItemCard}>
+      <Text style={styles.upcomingItemTitle}>{title}</Text>
+      <Text style={styles.upcomingItemSubtitle}>{subtitle}</Text>
+      <Text style={styles.upcomingItemTime}>{dueText}</Text>
+    </View>
+  );
+}
+
+function TutorialStepCard({
+  label,
+  detail,
+}: {
+  label: string;
+  detail: string;
+}) {
+  return (
+    <View style={styles.tutorialStepCard}>
+      <Text style={styles.tutorialStepLabel}>{label}</Text>
+      <Text style={styles.tutorialStepDetail}>{detail}</Text>
     </View>
   );
 }
@@ -1553,6 +2273,29 @@ function calendarEventsToAssignments(events: CalendarEvent[]): StudyPlannerAssig
   });
 }
 
+function buildUpcomingAssignments(
+  assignments: StudyPlannerAssignment[],
+): UpcomingAssignment[] {
+  return assignments
+    .filter((assignment) => assignment.dueAt)
+    .sort((left, right) => {
+      const leftTime = left.dueAt ? new Date(left.dueAt).getTime() : Number.POSITIVE_INFINITY;
+      const rightTime = right.dueAt
+        ? new Date(right.dueAt).getTime()
+        : Number.POSITIVE_INFINITY;
+
+      return leftTime - rightTime;
+    })
+    .slice(0, 12)
+    .map((assignment) => ({
+      assignmentId: assignment.assignmentId,
+      courseName: assignment.courseName,
+      title: assignment.title,
+      dueAt: assignment.dueAt,
+      assignmentState: assignment.submissionState,
+    }));
+}
+
 function splitCalendarEventTitle(rawTitle: string) {
   const match = rawTitle.match(/^(.*)\s+\[(.+)\]\s*$/);
   if (!match) {
@@ -1614,6 +2357,10 @@ function formatAssignmentState(state: RankedAssignment['assignmentState']) {
   return state.replace(/_/g, ' ');
 }
 
+function formatSubmissionState(state: StudyPlannerAssignment['submissionState']) {
+  return state.replace(/_/g, ' ');
+}
+
 function toneForBucket(bucket: RankedAssignment['bucket']) {
   if (bucket === 'quick_win') {
     return toneStyles.mint;
@@ -1626,12 +2373,9 @@ function toneForBucket(bucket: RankedAssignment['bucket']) {
   return toneStyles.rose;
 }
 
-function buildClassSummary(assignments: RankedAssignment[]) {
+function buildClassSummary(assignments: RankedAssignment[]): ClassSignal[] {
   const palette = ['#2F7F6D', '#C48A2C', '#B85C52', '#4D6BCB', '#7C5DA6'];
-  const map = new Map<
-    string,
-    { name: string; count: string; note: string; accent: string }
-  >();
+  const map = new Map<string, ClassSignal>();
 
   assignments.forEach((assignment, index) => {
     if (!map.has(assignment.courseId)) {
@@ -1780,6 +2524,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  plannerHeaderTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  plannerHeaderPill: {
+    backgroundColor: '#EFE4D5',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  plannerHeaderPillText: {
+    color: '#5C4D3F',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
   },
   eyebrow: {
     fontSize: 13,
@@ -1937,6 +2699,16 @@ const styles = StyleSheet.create({
   primaryButtonDisabled: {
     opacity: 0.7,
   },
+  inlineTextButton: {
+    marginTop: 14,
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+  },
+  inlineTextButtonText: {
+    color: '#2F5A4C',
+    fontSize: 14,
+    fontWeight: '700',
+  },
   actionRow: {
     flexDirection: 'row',
     gap: 10,
@@ -2009,6 +2781,52 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
+  homeCardGrid: {
+    gap: 12,
+  },
+  tutorialList: {
+    gap: 12,
+  },
+  homeShortcutCard: {
+    backgroundColor: '#FCFAF6',
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E7DDCF',
+    gap: 8,
+  },
+  homeShortcutKicker: {
+    color: '#877664',
+    fontSize: 11,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    fontWeight: '700',
+  },
+  homeShortcutTitle: {
+    color: '#18211B',
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: 'Georgia',
+  },
+  homeShortcutBody: {
+    color: '#645749',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  homeShortcutFooter: {
+    marginTop: 6,
+    gap: 4,
+  },
+  homeShortcutValue: {
+    color: '#21352C',
+    fontSize: 28,
+    fontWeight: '800',
+  },
+  homeShortcutDetail: {
+    color: '#756657',
+    fontSize: 13,
+    lineHeight: 19,
+  },
   banner: {
     marginTop: 2,
     borderRadius: 18,
@@ -2055,6 +2873,27 @@ const styles = StyleSheet.create({
   sectionHeader: {
     marginTop: 10,
     gap: 4,
+  },
+  tabRow: {
+    gap: 10,
+    paddingRight: 20,
+  },
+  tabButton: {
+    backgroundColor: '#EFE4D5',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  tabButtonActive: {
+    backgroundColor: '#21352C',
+  },
+  tabButtonText: {
+    color: '#5C4D3F',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  tabButtonTextActive: {
+    color: '#F9F3EA',
   },
   sectionKicker: {
     color: '#877664',
@@ -2270,6 +3109,47 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   reminderEmpty: {
+    color: '#645749',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  upcomingItemCard: {
+    backgroundColor: '#F3ECE2',
+    borderRadius: 18,
+    padding: 14,
+    gap: 4,
+  },
+  upcomingItemTitle: {
+    color: '#1F2A24',
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '700',
+  },
+  upcomingItemSubtitle: {
+    color: '#645749',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  upcomingItemTime: {
+    color: '#6B5C4E',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  tutorialStepCard: {
+    backgroundColor: '#FCFAF6',
+    borderRadius: 22,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E7DDCF',
+    gap: 6,
+  },
+  tutorialStepLabel: {
+    color: '#1C251F',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  tutorialStepDetail: {
     color: '#645749',
     fontSize: 14,
     lineHeight: 21,
