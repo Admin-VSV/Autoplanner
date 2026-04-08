@@ -30,6 +30,10 @@ export type SyncWarning = {
   message: string;
 };
 
+type ExistingAssignmentState = {
+  override_status: string;
+};
+
 export type SyncEnv = {
   canvasClientId: string;
   canvasClientSecret: string;
@@ -105,6 +109,57 @@ function toWarning(
   };
 }
 
+async function loadExistingAssignmentState(adminClient: any, assignmentId: string) {
+  const { data, error } = await adminClient
+    .from("assignment_states")
+    .select("override_status")
+    .eq("assignment_id", assignmentId)
+    .maybeSingle<ExistingAssignmentState>();
+
+  if (error) {
+    throw error;
+  }
+
+  return data;
+}
+
+function reconcileOverrideStatus(
+  currentOverrideStatus: string | null | undefined,
+  canvasSubmissionState: string | null,
+) {
+  const submittedInCanvas = canvasSubmissionState === "submitted" || canvasSubmissionState === "graded";
+
+  if (!currentOverrideStatus || currentOverrideStatus === "none" || currentOverrideStatus === "snoozed") {
+    return {
+      overrideStatus: currentOverrideStatus ?? "none",
+      conflictDetected: false,
+      reconciliationNote: null,
+    };
+  }
+
+  if (submittedInCanvas) {
+    return {
+      overrideStatus: "none",
+      conflictDetected: false,
+      reconciliationNote: "Cleared manual override after Canvas confirmed the submission on sync.",
+    };
+  }
+
+  if (currentOverrideStatus === "already_submitted") {
+    return {
+      overrideStatus: currentOverrideStatus,
+      conflictDetected: true,
+      reconciliationNote: "Canvas has not confirmed the student's manual submitted override yet, so the override is still trusted.",
+    };
+  }
+
+  return {
+    overrideStatus: currentOverrideStatus,
+    conflictDetected: false,
+    reconciliationNote: null,
+  };
+}
+
 export async function runCanvasSyncForConnection(params: {
   adminClient: any;
   connection: CanvasConnectionRecord;
@@ -172,6 +227,7 @@ export async function runCanvasSyncForConnection(params: {
           );
 
           const score = computeAssignmentScore({
+            title: assignment.name,
             dueAt: assignment.due_at ?? null,
             pointsPossible: assignment.points_possible ?? null,
             missing: submission.missing ?? false,
@@ -211,7 +267,16 @@ export async function runCanvasSyncForConnection(params: {
             throw assignmentError;
           }
 
-          const { error: stateError } = await params.adminClient
+          const existingState = await loadExistingAssignmentState(
+            params.adminClient,
+            upsertedAssignment.id,
+          );
+          const reconciledState = reconcileOverrideStatus(
+            existingState?.override_status,
+            submission.workflow_state ?? null,
+          );
+
+          const { error: upsertStateError } = await params.adminClient
             .from("assignment_states")
             .upsert({
               assignment_id: upsertedAssignment.id,
@@ -223,10 +288,33 @@ export async function runCanvasSyncForConnection(params: {
               missing: submission.missing ?? false,
               late: submission.late ?? false,
               excused: submission.excused ?? false,
+              override_status: reconciledState.overrideStatus,
+              override_needs_review: reconciledState.conflictDetected,
+              override_last_reconciled_at: new Date().toISOString(),
+              override_reconciliation_note: reconciledState.reconciliationNote,
             }, { onConflict: "assignment_id" });
 
-          if (stateError) {
-            throw stateError;
+          if (upsertStateError) {
+            throw upsertStateError;
+          }
+
+          if (reconciledState.conflictDetected) {
+            const warning = {
+              phase: "override_reconciliation",
+              canvasCourseId: course.id,
+              canvasAssignmentId: assignment.id,
+              message: reconciledState.reconciliationNote ??
+                "Canvas has not confirmed a manual override yet.",
+            } satisfies SyncWarning;
+            await recordSyncIssue({
+              adminClient: params.adminClient,
+              syncRunId: params.syncRunId,
+              userId: params.userId,
+              phase: warning.phase,
+              message: warning.message,
+              canvasCourseId: course.id,
+              canvasAssignmentId: assignment.id,
+            });
           }
 
           assignmentsUpdated += 1;

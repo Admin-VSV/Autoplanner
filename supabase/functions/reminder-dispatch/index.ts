@@ -1,18 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { getEnv, requireEnv } from "../shared/env.ts";
+import { buildStudyPlannerSnapshotPayload } from "../shared/studyplanner.ts";
 
-type ReminderCandidate = {
+type DevicePushTokenRow = {
+  id: string;
   user_id: string;
-  assignment_id: string;
-  device_push_token_id: string;
   expo_push_token: string;
-  assignment_name: string;
-  course_name: string;
-  due_at: string | null;
-  importance_score: number;
-  priority: string;
-  message: string;
 };
 
 Deno.serve(async (request) => {
@@ -27,54 +21,113 @@ Deno.serve(async (request) => {
     }
 
     const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
-    const { data: candidates, error } = await adminClient.rpc("get_due_reminder_candidates", {
-      limit_count: 50,
-    });
+    const { data: deviceTokens, error: deviceTokenError } = await adminClient
+      .from("device_push_tokens")
+      .select("id,user_id,expo_push_token")
+      .eq("is_active", true)
+      .returns<DevicePushTokenRow[]>();
 
-    if (error) {
-      throw error;
+    if (deviceTokenError) {
+      throw deviceTokenError;
+    }
+
+    const tokensByUser = new Map<string, DevicePushTokenRow[]>();
+    for (const token of deviceTokens ?? []) {
+      const nextList = tokensByUser.get(token.user_id) ?? [];
+      nextList.push(token);
+      tokensByUser.set(token.user_id, nextList);
     }
 
     const results = [];
 
-    for (const candidate of (candidates ?? []) as ReminderCandidate[]) {
-      try {
-        const expoResponse = await fetch("https://exp.host/--/api/v2/push/send", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            to: candidate.expo_push_token,
-            sound: "default",
-            title: candidate.course_name,
-            body: candidate.message,
-            data: {
-              assignmentId: candidate.assignment_id,
-              importanceScore: candidate.importance_score,
-              priority: candidate.priority,
-            },
-          }),
-        });
+    for (const [userId, userTokens] of tokensByUser.entries()) {
+      const payload = await buildStudyPlannerSnapshotPayload({
+        adminClient,
+        userId,
+      });
 
-        const providerBody = await expoResponse.text();
+      if (payload.snapshot.reminders.length === 0) {
+        continue;
+      }
 
-        if (!expoResponse.ok) {
-          await logDelivery(adminClient, candidate, "failed", providerBody, null);
-          results.push({ assignmentId: candidate.assignment_id, ok: false, error: providerBody });
-          continue;
+      for (const reminder of payload.snapshot.reminders) {
+        let sentToAtLeastOneDevice = false;
+
+        for (const token of userTokens) {
+          try {
+            const expoResponse = await fetch("https://exp.host/--/api/v2/push/send", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                to: token.expo_push_token,
+                sound: "default",
+                title: reminder.courseName,
+                body: reminder.message,
+                data: {
+                  assignmentId: reminder.assignmentId,
+                  courseId: reminder.courseId,
+                  priority: reminder.priority,
+                  importanceScore: reminder.importanceScore,
+                  explanation: reminder.explanation,
+                },
+              }),
+            });
+
+            const providerBody = await expoResponse.text();
+
+            if (!expoResponse.ok) {
+              await logDelivery(adminClient, {
+                userId,
+                assignmentId: reminder.assignmentId,
+                devicePushTokenId: token.id,
+                priority: reminder.priority,
+                message: reminder.message,
+                status: "failed",
+                errorMessage: providerBody,
+                providerMessageId: null,
+              });
+
+              results.push({ assignmentId: reminder.assignmentId, ok: false, error: providerBody });
+              continue;
+            }
+
+            await logDelivery(adminClient, {
+              userId,
+              assignmentId: reminder.assignmentId,
+              devicePushTokenId: token.id,
+              priority: reminder.priority,
+              message: reminder.message,
+              status: "sent",
+              errorMessage: null,
+              providerMessageId: providerBody,
+            });
+
+            sentToAtLeastOneDevice = true;
+            results.push({ assignmentId: reminder.assignmentId, ok: true });
+          } catch (sendError) {
+            const message = sendError instanceof Error ? sendError.message : "unknown reminder send error";
+            await logDelivery(adminClient, {
+              userId,
+              assignmentId: reminder.assignmentId,
+              devicePushTokenId: token.id,
+              priority: reminder.priority,
+              message: reminder.message,
+              status: "failed",
+              errorMessage: message,
+              providerMessageId: null,
+            });
+
+            results.push({ assignmentId: reminder.assignmentId, ok: false, error: message });
+          }
         }
 
-        await logDelivery(adminClient, candidate, "sent", null, providerBody);
-        await adminClient.rpc("mark_reminder_sent", {
-          target_assignment_id: candidate.assignment_id,
-        });
-
-        results.push({ assignmentId: candidate.assignment_id, ok: true });
-      } catch (sendError) {
-        const message = sendError instanceof Error ? sendError.message : "unknown reminder send error";
-        await logDelivery(adminClient, candidate, "failed", message, null);
-        results.push({ assignmentId: candidate.assignment_id, ok: false, error: message });
+        if (sentToAtLeastOneDevice) {
+          await adminClient.rpc("mark_reminder_sent", {
+            target_assignment_id: reminder.assignmentId,
+          });
+        }
       }
     }
 
@@ -86,22 +139,28 @@ Deno.serve(async (request) => {
 
 async function logDelivery(
   adminClient: any,
-  candidate: ReminderCandidate,
-  status: "sent" | "failed",
-  errorMessage: string | null,
-  providerMessageId: string | null,
+  params: {
+    userId: string;
+    assignmentId: string;
+    devicePushTokenId: string;
+    priority: "critical" | "high" | "medium";
+    message: string;
+    status: "sent" | "failed";
+    errorMessage: string | null;
+    providerMessageId: string | null;
+  },
 ) {
   await adminClient.from("reminder_deliveries").insert({
-    user_id: candidate.user_id,
-    assignment_id: candidate.assignment_id,
-    device_push_token_id: candidate.device_push_token_id,
+    user_id: params.userId,
+    assignment_id: params.assignmentId,
+    device_push_token_id: params.devicePushTokenId,
     channel: "push",
-    priority: candidate.priority,
-    status,
-    message: candidate.message,
-    error_message: errorMessage,
-    provider_message_id: providerMessageId,
-    sent_at: status === "sent" ? new Date().toISOString() : null,
+    priority: params.priority,
+    status: params.status,
+    message: params.message,
+    error_message: params.errorMessage,
+    provider_message_id: params.providerMessageId,
+    sent_at: params.status === "sent" ? new Date().toISOString() : null,
   });
 }
 

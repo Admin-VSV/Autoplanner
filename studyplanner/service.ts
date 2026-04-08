@@ -6,10 +6,10 @@ import {
   type RankedAssignment,
   type ReminderCandidate,
   type ReminderContext,
-  type StudyPilotAssignment,
+  type StudyPlannerAssignment,
 } from "./recommendation-engine";
 
-export interface StudyPilotServiceResult {
+export interface StudyPlannerServiceResult {
   rankedAssignments: RankedAssignment[];
   topThree: RankedAssignment[];
   reminders: ReminderCandidate[];
@@ -27,10 +27,10 @@ export interface StudyPilotServiceResult {
   } | null;
 }
 
-export function createStudyPilotSnapshot(
-  assignments: StudyPilotAssignment[],
+export function createStudyPlannerSnapshot(
+  assignments: StudyPlannerAssignment[],
   context: ReminderContext = {},
-): StudyPilotServiceResult {
+): StudyPlannerServiceResult {
   const now = context.now ?? new Date();
   const rankedAssignments = rankAssignments(assignments, context);
   const topThree = buildTopThree(assignments, context);
@@ -58,8 +58,8 @@ export function createStudyPilotSnapshot(
 
 function buildEmptyState(
   rankedAssignments: RankedAssignment[],
-  syncFreshness: StudyPilotServiceResult["meta"]["syncFreshness"],
-): StudyPilotServiceResult["emptyState"] {
+  syncFreshness: StudyPlannerServiceResult["meta"]["syncFreshness"],
+): StudyPlannerServiceResult["emptyState"] {
   if (rankedAssignments.length > 0) {
     return null;
   }

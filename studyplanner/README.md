@@ -1,6 +1,6 @@
-# StudyPilot Recommendation Module
+# Study Planner Recommendation Module
 
-This folder contains the part 3 implementation for StudyPilot:
+This folder contains the part 3 implementation for Study Planner:
 
 - recommendation scoring
 - top 3 task selection
@@ -11,19 +11,19 @@ This folder contains the part 3 implementation for StudyPilot:
 If you only want the main entry point, use:
 
 ```ts
-import { createStudyPilotSnapshot } from "./service";
+import { createStudyPlannerSnapshot } from "./service";
 ```
 
 ## Main API
 
-The recommended integration point is `createStudyPilotSnapshot()`.
+The recommended integration point is `createStudyPlannerSnapshot()`.
 
 Example:
 
 ```ts
-import { createStudyPilotSnapshot } from "./service";
+import { createStudyPlannerSnapshot } from "./service";
 
-const snapshot = createStudyPilotSnapshot(assignments, {
+const snapshot = createStudyPlannerSnapshot(assignments, {
   now: new Date(),
   lastSyncAt: "2026-04-05T17:00:00.000Z",
   reminderHistory: [
@@ -76,29 +76,29 @@ Important fields:
 
 ## Files
 
-- [service.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/service.ts)
+- [service.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.ts)
   Main service wrapper for app/backend integration.
-- [recommendation-engine.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/recommendation-engine.ts)
+- [recommendation-engine.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.ts)
   Core ranking, top-3, reminder, and copy logic.
-- [fixtures.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/fixtures.ts)
+- [fixtures.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/fixtures.ts)
   Sample students for demoing and QA.
-- [demo.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/demo.ts)
+- [demo.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/demo.ts)
   Terminal demo output for scenarios.
-- [service.test.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/service.test.ts)
+- [service.test.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.test.ts)
   Service-level tests.
-- [recommendation-engine.test.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/recommendation-engine.test.ts)
+- [recommendation-engine.test.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.test.ts)
   Lower-level engine behavior tests.
-- [STUDYPILOT_PART3_RECOMMENDATION_LOGIC.md](/Users/Subha/Desktop/Coding%20Projects/AppTBD/STUDYPILOT_PART3_RECOMMENDATION_LOGIC.md)
+- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
   Product spec and decision rules.
 
 ## Run The Demo
 
-From [gstack](/Users/Subha/Desktop/Coding%20Projects/AppTBD/gstack):
+From the repo root:
 
 ```bash
-bun run studypilot:demo:balanced
-bun run studypilot:demo:overwhelmed
-bun run studypilot:demo:mostly-done
+npm run demo:balanced
+npm run demo:overwhelmed
+npm run demo:mostly-done
 ```
 
 These print:
@@ -113,12 +113,12 @@ These print:
 From the repo root:
 
 ```bash
-bun test studypilot/recommendation-engine.test.ts studypilot/service.test.ts
+bun test studyplanner/recommendation-engine.test.ts studyplanner/service.test.ts
 ```
 
 ## Product Behavior Summary
 
-This module is tuned for the StudyPilot V1 promise:
+This module is tuned for the Study Planner V1 promise:
 
 > Never miss important assignments again.
 

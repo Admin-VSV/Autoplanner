@@ -1,6 +1,6 @@
-# StudyPilot Part 3: Recommendation Logic, Reminders, Copy, and QA
+# Study Planner Part 3: Recommendation Logic, Reminders, Copy, and QA
 
-This document turns the teammate handoff into an implementable V1 spec for the recommendation layer of StudyPilot.
+This document turns the teammate handoff into an implementable V1 spec for the recommendation layer of Study Planner.
 
 It is optimized for the core promise:
 

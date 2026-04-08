@@ -1,10 +1,10 @@
-# StudyPilot Part 3 Teammate Summary
+# Study Planner Part 3 Teammate Summary
 
 Here is the part 3 recommendation module handoff in short form.
 
 ## What Is Done
 
-I built the recommendation side of StudyPilot V1:
+I built the recommendation side of Study Planner V1:
 
 - assignment eligibility filtering
 - importance scoring
@@ -19,13 +19,13 @@ I built the recommendation side of StudyPilot V1:
 Use:
 
 ```ts
-import { createStudyPilotSnapshot } from "./service";
+import { createStudyPlannerSnapshot } from "./service";
 ```
 
 Call:
 
 ```ts
-const snapshot = createStudyPilotSnapshot(assignments, {
+const snapshot = createStudyPlannerSnapshot(assignments, {
   now: new Date(),
   lastSyncAt,
   reminderHistory,
@@ -49,38 +49,38 @@ const snapshot = createStudyPilotSnapshot(assignments, {
 
 ## Files
 
-- [README.md](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/README.md)
+- [README.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/README.md)
   Quickstart for teammates.
-- [service.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/service.ts)
+- [service.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.ts)
   Main integration API.
-- [recommendation-engine.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/recommendation-engine.ts)
+- [recommendation-engine.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.ts)
   Core logic.
-- [fixtures.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/fixtures.ts)
+- [fixtures.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/fixtures.ts)
   Example students.
-- [demo.ts](/Users/Subha/Desktop/Coding%20Projects/AppTBD/studypilot/demo.ts)
+- [demo.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/demo.ts)
   Terminal demo.
-- [STUDYPILOT_PART3_RECOMMENDATION_LOGIC.md](/Users/Subha/Desktop/Coding%20Projects/AppTBD/STUDYPILOT_PART3_RECOMMENDATION_LOGIC.md)
+- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
   Full product spec.
 
 ## How To Run It
 
-From [gstack](/Users/Subha/Desktop/Coding%20Projects/AppTBD/gstack):
+From the repo root:
 
 ```bash
-bun run studypilot:demo:balanced
-bun run studypilot:demo:overwhelmed
-bun run studypilot:demo:mostly-done
+npm run demo:balanced
+npm run demo:overwhelmed
+npm run demo:mostly-done
 ```
 
 Tests:
 
 ```bash
-bun test studypilot/recommendation-engine.test.ts studypilot/service.test.ts
+bun test studyplanner/recommendation-engine.test.ts studyplanner/service.test.ts
 ```
 
 ## What Frontend Needs
 
-- feed normalized assignments into `createStudyPilotSnapshot()`
+- feed normalized assignments into `createStudyPlannerSnapshot()`
 - render `snapshot.topThree`
 - use `snapshot.emptyState` when needed
 - wire `Mark done` / `Already submitted` into `manualOverrideState`

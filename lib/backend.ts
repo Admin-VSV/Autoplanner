@@ -1,0 +1,424 @@
+import * as WebBrowser from 'expo-web-browser';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
+
+import type {
+  ManualOverrideState,
+  StudyPlannerAssignment,
+} from '../studyplanner/recommendation-engine';
+
+WebBrowser.maybeCompleteAuthSession();
+
+const DEFAULT_SUPABASE_URL = 'https://ywnnxsfztmjmpyauzlry.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3bm54c2Z6dG1qbXB5YXV6bHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjU5NjMsImV4cCI6MjA5MTAwMTk2M30.a63zuz0Yvo6z52hXQb8h73lUpSu_n8k0RyDyXuJyELk';
+
+type StudyPlannerSnapshotResponse = {
+  assignments: StudyPlannerAssignment[];
+  reminderHistory: Array<{
+    assignmentId: string;
+    sentAt: string;
+    priority: 'critical' | 'high' | 'medium';
+  }>;
+  dailyPushCount: number;
+  maxDailyPushes: number;
+  lastSyncAt: string | null;
+  canvasDomain: string | null;
+  syncStatus: string | null;
+  lastSyncErrorMessage: string | null;
+  nextSyncAt: string | null;
+};
+
+type CalendarConnectionRow = {
+  feed_url: string;
+  last_synced_at: string | null;
+};
+
+type CalendarAssignmentRow = {
+  id: string;
+  course_name: string;
+  title: string;
+  due_at: string | null;
+  computed_importance_score: number | null;
+  override_status: string | null;
+};
+
+let cachedClient: SupabaseClient | null = null;
+let authSubscriptionCleanup: (() => void) | null = null;
+
+export type BackendSnapshot = {
+  assignments: StudyPlannerAssignment[];
+  lastSyncAt: string | null;
+  canvasDomain: string | null;
+  reminderHistory: Array<{
+    assignmentId: string;
+    sentAt: string;
+    priority: 'critical' | 'high' | 'medium';
+  }>;
+  dailyPushCount: number;
+  maxDailyPushes: number;
+  syncStatus: string | null;
+  lastSyncErrorMessage: string | null;
+  nextSyncAt: string | null;
+};
+
+export type CalendarBackendSnapshot = {
+  assignments: StudyPlannerAssignment[];
+  lastSyncAt: string | null;
+  feedUrl: string | null;
+};
+
+function getSupabaseUrl() {
+  return process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
+}
+
+function getSupabaseAnonKey() {
+  return process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY;
+}
+
+export function hasBackendConfig() {
+  return Boolean(getSupabaseUrl() && getSupabaseAnonKey());
+}
+
+export function getBackendClient() {
+  if (!hasBackendConfig()) {
+    throw new Error('Supabase environment variables are missing.');
+  }
+
+  if (!cachedClient) {
+    cachedClient = createClient(
+      getSupabaseUrl(),
+      getSupabaseAnonKey(),
+      {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: Platform.OS === 'web',
+          storage: Platform.OS === 'web' ? undefined : AsyncStorage,
+        },
+      },
+    );
+  }
+
+  return cachedClient;
+}
+
+export async function getStudentSession() {
+  const client = getBackendClient();
+  const {
+    data: { session },
+    error,
+  } = await client.auth.getSession();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (session?.user?.is_anonymous) {
+    await client.auth.signOut();
+    return null;
+  }
+
+  return session;
+}
+
+export async function requireStudentSession() {
+  const session = await getStudentSession();
+
+  if (session) {
+    return session;
+  }
+
+  throw new Error('Sign in to your Study Planner account before connecting Canvas.');
+}
+
+export async function signUpStudent(email: string, password: string) {
+  const client = getBackendClient();
+  const { data, error } = await client.auth.signUp({
+    email: email.trim(),
+    password,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (data.session) {
+    return {
+      session: data.session,
+      needsEmailConfirmation: false,
+    };
+  }
+
+  try {
+    const signedIn = await signInStudent(email, password);
+    return {
+      session: signedIn,
+      needsEmailConfirmation: false,
+    };
+  } catch (signInError) {
+    const message =
+      signInError instanceof Error ? signInError.message : 'Check your email to finish sign-up.';
+
+    if (/confirm|verified|not confirmed/i.test(message)) {
+      return {
+        session: null,
+        needsEmailConfirmation: true,
+      };
+    }
+
+    throw signInError;
+  }
+}
+
+export async function signInStudent(email: string, password: string) {
+  const client = getBackendClient();
+  const { data, error } = await client.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+
+  if (error || !data.session) {
+    throw new Error(error?.message ?? 'Could not sign you in right now.');
+  }
+
+  return data.session;
+}
+
+export async function signOutStudent() {
+  const client = getBackendClient();
+  const { error } = await client.auth.signOut();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export function subscribeToStudentAuthChanges(onChange: (session: Session | null) => void) {
+  const client = getBackendClient();
+
+  authSubscriptionCleanup?.();
+
+  const {
+    data: { subscription },
+  } = client.auth.onAuthStateChange((_event, session) => {
+    if (session?.user?.is_anonymous) {
+      void client.auth.signOut().then(() => onChange(null));
+      return;
+    }
+
+    onChange(session);
+  });
+
+  authSubscriptionCleanup = () => {
+    subscription.unsubscribe();
+    authSubscriptionCleanup = null;
+  };
+
+  return authSubscriptionCleanup;
+}
+
+export async function connectCanvasAndSync(canvasDomain: string) {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const startResponse = await fetch(
+    `${getSupabaseUrl()}/functions/v1/canvas-oauth-start`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ canvasDomain }),
+    },
+  );
+
+  if (!startResponse.ok) {
+    throw new Error(await readError(startResponse));
+  }
+
+  const { authorizeUrl } = await startResponse.json();
+  const authResult = await WebBrowser.openAuthSessionAsync(authorizeUrl);
+
+  if (authResult.type !== 'success' && authResult.type !== 'dismiss') {
+    throw new Error('Canvas authorization did not complete.');
+  }
+
+  const syncResponse = await fetch(
+    `${getSupabaseUrl()}/functions/v1/canvas-sync`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+      },
+    },
+  );
+
+  if (!syncResponse.ok) {
+    throw new Error(await readError(syncResponse));
+  }
+
+  return syncResponse.json();
+}
+
+export async function loadBackendSnapshot(): Promise<BackendSnapshot> {
+  const session = await requireStudentSession();
+  const response = await fetch(
+    `${getSupabaseUrl()}/functions/v1/studyplanner-snapshot`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+      },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+
+  const payload = await response.json() as StudyPlannerSnapshotResponse;
+
+  return {
+    assignments: payload.assignments ?? [],
+    lastSyncAt: payload.lastSyncAt ?? null,
+    canvasDomain: payload.canvasDomain ?? null,
+    reminderHistory: payload.reminderHistory ?? [],
+    dailyPushCount: payload.dailyPushCount ?? 0,
+    maxDailyPushes: payload.maxDailyPushes ?? 2,
+    syncStatus: payload.syncStatus ?? null,
+    lastSyncErrorMessage: payload.lastSyncErrorMessage ?? null,
+    nextSyncAt: payload.nextSyncAt ?? null,
+  };
+}
+
+export async function markAssignmentOverride(
+  assignmentId: string,
+  override: Exclude<ManualOverrideState, 'dismissed_today' | null>,
+) {
+  const client = getBackendClient();
+
+  const { error } = await client.rpc('mark_assignment_override', {
+    target_assignment_id: assignmentId,
+    next_status: override,
+    note: 'Updated from mobile UI',
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function saveCalendarFeedAndSync(feedUrl: string) {
+  const session = await requireStudentSession();
+
+  const response = await fetch(
+    `${getSupabaseUrl()}/functions/v1/calendar-feed-sync`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ feedUrl }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+
+  return response.json();
+}
+
+export async function loadCalendarBackendSnapshot(): Promise<CalendarBackendSnapshot> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const { data: connection, error: connectionError } = await client
+    .from('calendar_feed_connections')
+    .select('feed_url,last_synced_at')
+    .eq('user_id', session.user.id)
+    .eq('is_active', true)
+    .maybeSingle<CalendarConnectionRow>();
+
+  if (connectionError) {
+    throw new Error(connectionError.message);
+  }
+
+  const { data: assignments, error: assignmentsError } = await client
+    .from('calendar_assignments')
+    .select('id,course_name,title,due_at,computed_importance_score,override_status')
+    .eq('user_id', session.user.id)
+    .order('computed_importance_score', { ascending: false })
+    .order('due_at', { ascending: true, nullsFirst: false })
+    .limit(40)
+    .returns<CalendarAssignmentRow[]>();
+
+  if (assignmentsError) {
+    throw new Error(assignmentsError.message);
+  }
+
+  return {
+    assignments: (assignments ?? []).map(mapCalendarAssignmentToAssignment),
+    lastSyncAt: connection?.last_synced_at ?? null,
+    feedUrl: connection?.feed_url ?? null,
+  };
+}
+
+export async function markCalendarAssignmentOverride(
+  assignmentId: string,
+  override: Exclude<ManualOverrideState, 'dismissed_today' | null>,
+) {
+  const client = getBackendClient();
+
+  const { error } = await client.rpc('mark_calendar_assignment_override', {
+    target_assignment_id: assignmentId,
+    next_status: override,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+function mapOverrideState(value: string | null): ManualOverrideState {
+  if (value === 'done' || value === 'already_submitted') {
+    return value;
+  }
+
+  if (value === 'snoozed') {
+    return 'dismissed_today';
+  }
+
+  return null;
+}
+
+function mapCalendarAssignmentToAssignment(row: CalendarAssignmentRow): StudyPlannerAssignment {
+  return {
+    assignmentId: row.id,
+    courseId: `calendar-${slugify(row.course_name)}`,
+    courseName: row.course_name,
+    title: row.title,
+    dueAt: row.due_at,
+    pointsPossible: null,
+    submissionState: 'not_submitted',
+    manualOverrideState: mapOverrideState(row.override_status),
+    missing: false,
+  };
+}
+
+function slugify(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+}
+
+async function readError(response: Response) {
+  try {
+    const payload = await response.json();
+    return payload.error ?? JSON.stringify(payload);
+  } catch {
+    return await response.text();
+  }
+}

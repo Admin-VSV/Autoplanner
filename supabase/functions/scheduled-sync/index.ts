@@ -1,5 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import {
+  type CalendarFeedConnectionRecord,
+  runCalendarFeedSyncForConnection,
+} from "../shared/calendar-feed.ts";
 import { getEnv, requireEnv } from "../shared/env.ts";
 import { createSyncRun, markSyncFailure, runCanvasSyncForConnection } from "../shared/sync.ts";
 
@@ -9,8 +13,6 @@ Deno.serve(async (request) => {
     const supabaseUrl = requireEnv(env.supabaseUrl, "SUPABASE_URL");
     const supabaseServiceRoleKey = requireEnv(env.supabaseServiceRoleKey, "SUPABASE_SERVICE_ROLE_KEY");
     const syncCronSecret = requireEnv(env.syncCronSecret, "SYNC_CRON_SECRET");
-    requireEnv(env.canvasClientId, "CANVAS_CLIENT_ID");
-    requireEnv(env.canvasClientSecret, "CANVAS_CLIENT_SECRET");
 
     if (request.headers.get("x-sync-secret") !== syncCronSecret) {
       return json({ error: "forbidden" }, 403);
@@ -32,7 +34,45 @@ Deno.serve(async (request) => {
       throw dueError;
     }
 
+    const { data: dueCalendarConnections, error: dueCalendarError } = await adminClient.rpc(
+      "get_due_calendar_feed_connections",
+      { limit_count: limitCount },
+    );
+
+    if (dueCalendarError) {
+      throw dueCalendarError;
+    }
+
     const results = [];
+
+    for (const connection of dueCalendarConnections ?? []) {
+      try {
+        const summary = await runCalendarFeedSyncForConnection({
+          adminClient,
+          connection: connection as CalendarFeedConnectionRecord,
+          userId: connection.user_id,
+        });
+
+        results.push({
+          connectionId: connection.id,
+          connectionType: "calendar_feed",
+          ok: true,
+          ...summary,
+        });
+      } catch (error) {
+        results.push({
+          connectionId: connection.id,
+          connectionType: "calendar_feed",
+          ok: false,
+          error: error instanceof Error ? error.message : "unknown error",
+        });
+      }
+    }
+
+    if ((dueConnections ?? []).length > 0) {
+      requireEnv(env.canvasClientId, "CANVAS_CLIENT_ID");
+      requireEnv(env.canvasClientSecret, "CANVAS_CLIENT_SECRET");
+    }
 
     for (const connection of dueConnections ?? []) {
       const syncRunId = await createSyncRun(adminClient, connection.user_id, connection.id, "scheduled");
@@ -50,11 +90,17 @@ Deno.serve(async (request) => {
           },
         });
 
-        results.push({ connectionId: connection.id, ok: true, ...summary });
+        results.push({
+          connectionId: connection.id,
+          connectionType: "canvas_api",
+          ok: true,
+          ...summary,
+        });
       } catch (error) {
         await markSyncFailure(adminClient, connection.id, syncRunId, error);
         results.push({
           connectionId: connection.id,
+          connectionType: "canvas_api",
           ok: false,
           error: error instanceof Error ? error.message : "unknown error",
         });

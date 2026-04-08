@@ -5,7 +5,7 @@ import {
   buildReminderCandidates,
   classifyAssignmentState,
   getSyncFreshness,
-  type StudyPilotAssignment,
+  type StudyPlannerAssignment,
 } from "./recommendation-engine";
 import {
   balancedStudentAssignments,
@@ -20,8 +20,8 @@ function hoursFromNow(hours: number): string {
 }
 
 function assignment(
-  overrides: Partial<StudyPilotAssignment>,
-): StudyPilotAssignment {
+  overrides: Partial<StudyPlannerAssignment>,
+): StudyPlannerAssignment {
   return {
     assignmentId: "a1",
     courseId: "c1",

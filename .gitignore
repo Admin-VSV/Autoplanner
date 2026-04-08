@@ -1,10 +1,48 @@
+# dependencies
 node_modules/
 apps/mobile/node_modules/
+
+# Expo
+.expo/
 apps/mobile/.expo/
+dist/
 apps/mobile/dist/
-apps/mobile/.env
+web-build/
+expo-env.d.ts
 apps/mobile/expo-start*.log
 apps/mobile/expo-web*.log
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# local env files
+apps/mobile/.env
+.env
+.env*.local
 generated-secrets.txt
 supabase/.temp/
+
+# macOS
 .DS_Store
+*.pem
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android

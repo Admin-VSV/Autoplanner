@@ -1,15 +1,38 @@
 {
-  "name": "studypilot-backend",
+  "name": "studyplanner",
+  "version": "1.0.0",
   "private": true,
+  "main": "index.ts",
   "scripts": {
-    "mobile:start": "cmd /c npm --prefix apps\\mobile run start",
-    "mobile:web": "cmd /c npm --prefix apps\\mobile run web",
-    "mobile:typecheck": "cmd /c npm --prefix apps\\mobile run typecheck",
-    "supabase:login": "cmd /c npx supabase login",
-    "supabase:link": "cmd /c npx supabase link --project-ref %SUPABASE_PROJECT_REF%",
-    "supabase:push": "cmd /c npx supabase db push",
-    "supabase:deploy:functions": "cmd /c npx supabase functions deploy canvas-oauth-start && cmd /c npx supabase functions deploy canvas-oauth-callback && cmd /c npx supabase functions deploy canvas-token-connect && cmd /c npx supabase functions deploy canvas-sync && cmd /c npx supabase functions deploy scheduled-sync && cmd /c npx supabase functions deploy reminder-dispatch",
-    "supabase:deploy": "powershell -ExecutionPolicy Bypass -File .\\scripts\\deploy-supabase.ps1",
-    "test": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "node ./scripts/run-web-stack.mjs",
+    "calendar-proxy": "node ./scripts/calendar-proxy.mjs",
+    "demo:balanced": "bun run ./studyplanner/demo.ts balanced",
+    "demo:overwhelmed": "bun run ./studyplanner/demo.ts overwhelmed",
+    "demo:mostly-done": "bun run ./studyplanner/demo.ts mostly-done",
+    "supabase:login": "npx --yes supabase@2.85.0 login",
+    "supabase:link": "npx --yes supabase@2.85.0 link --project-ref %SUPABASE_PROJECT_REF%",
+    "supabase:push": "npx --yes supabase@2.85.0 db push",
+    "supabase:deploy:functions": "npx --yes supabase@2.85.0 functions deploy canvas-oauth-start canvas-oauth-callback canvas-token-connect canvas-sync studyplanner-snapshot calendar-feed-sync scheduled-sync reminder-dispatch",
+    "supabase:deploy": "node ./scripts/run-supabase-deploy.mjs",
+    "supabase:setup": "node ./scripts/run-supabase-deploy.mjs",
+    "test:backend": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@supabase/supabase-js": "^2.49.8",
+    "expo": "~54.0.33",
+    "expo-status-bar": "~3.0.9",
+    "expo-web-browser": "~15.0.8",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-web": "^0.21.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.1.0",
+    "typescript": "~5.9.2"
   }
 }

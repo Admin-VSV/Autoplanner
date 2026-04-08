@@ -1,94 +1,88 @@
 # Mobile OAuth Wiring
 
-This repo does not contain the React Native / Expo app yet, so the actual screen and navigation changes cannot be committed here.
+This is the real frontend contract for Canvas auth in the current repo.
 
-What follows is the exact mobile contract the frontend should implement to connect Canvas.
+The key point:
 
-## Required frontend env
+- the Expo app only needs Supabase public env
+- the hosted Supabase edge functions own the Canvas OAuth callback
+- the mobile app should never try to receive the Canvas OAuth code itself
 
-- `EXPO_PUBLIC_SUPABASE_URL`
-- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-- `EXPO_PUBLIC_CANVAS_REDIRECT_URL`
+## Frontend env
 
-`EXPO_PUBLIC_CANVAS_REDIRECT_URL` must match `CANVAS_REDIRECT_URI` on the backend and should point to the deployed `canvas-oauth-callback` function.
-
-Example:
+Required in Expo:
 
 ```text
-https://<project-ref>.supabase.co/functions/v1/canvas-oauth-callback
+EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=<supabase-anon-key>
 ```
 
-## Expected flow in Expo
+The frontend does not need a separate `EXPO_PUBLIC_CANVAS_REDIRECT_URL`.
+The redirect target is handled entirely by the backend through `CANVAS_REDIRECT_URI`.
 
-1. User signs in with Supabase Auth.
-2. User enters their Canvas domain, for example `school.instructure.com`.
-3. App calls `canvas-oauth-start` with the user session JWT.
-4. App receives `authorizeUrl`.
-5. App opens `authorizeUrl` in the system browser with `WebBrowser.openAuthSessionAsync(...)`.
-6. Canvas redirects to the hosted callback URL.
-7. Backend stores tokens and returns success text.
-8. App calls `canvas-sync` after browser close to pull first data set.
+## Backend env that must already exist
 
-## Example service code
+These are required on the deployed Supabase edge functions:
+
+```text
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_ANON_KEY=<supabase-anon-key>
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+CANVAS_CLIENT_ID=<canvas-developer-key-id>
+CANVAS_CLIENT_SECRET=<canvas-developer-key-secret>
+CANVAS_REDIRECT_URI=https://<project-ref>.supabase.co/functions/v1/canvas-oauth-callback
+SYNC_CRON_SECRET=<random-secret>
+```
+
+`CANVAS_REDIRECT_URI` must exactly match the redirect URI configured in the Canvas developer key.
+
+## What the frontend should do
+
+The app should use the helper in [lib/backend.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\lib\backend.ts).
+
+Flow:
+
+1. Ensure the user has a Supabase session.
+2. Call `canvas-oauth-start` with the Canvas domain.
+3. Receive `authorizeUrl`.
+4. Open that URL in the browser with `WebBrowser.openAuthSessionAsync(...)`.
+5. Let Canvas redirect to the deployed `canvas-oauth-callback`.
+6. After the browser session closes, call `canvas-sync`.
+7. Read normalized assignments from `dashboard_assignment_candidates`.
+
+## Current repo entry points
+
+- Frontend helper:
+  [lib/backend.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\lib\backend.ts)
+- OAuth start function:
+  [supabase/functions/canvas-oauth-start/index.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\functions\canvas-oauth-start\index.ts)
+- OAuth callback function:
+  [supabase/functions/canvas-oauth-callback/index.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\functions\canvas-oauth-callback\index.ts)
+- Manual sync function:
+  [supabase/functions/canvas-sync/index.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\functions\canvas-sync\index.ts)
+
+## Example frontend behavior
 
 ```ts
-import * as WebBrowser from 'expo-web-browser';
-import { supabase } from './supabase';
-
-export async function connectCanvas(canvasDomain: string) {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const accessToken = sessionData.session?.access_token;
-
-  if (!accessToken) {
-    throw new Error('User session missing');
-  }
-
-  const startResponse = await fetch(
-    `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/canvas-oauth-start`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ canvasDomain }),
-    },
-  );
-
-  if (!startResponse.ok) {
-    throw new Error(await startResponse.text());
-  }
-
-  const { authorizeUrl } = await startResponse.json();
-  await WebBrowser.openAuthSessionAsync(authorizeUrl);
-
-  const syncResponse = await fetch(
-    `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/canvas-sync`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    },
-  );
-
-  if (!syncResponse.ok) {
-    throw new Error(await syncResponse.text());
-  }
-
-  return await syncResponse.json();
-}
+await connectCanvasAndSync(canvasDomain);
+const backendSnapshot = await loadBackendSnapshot();
 ```
 
-## Frontend UX notes
+That snapshot should then be fed into:
 
-- validate the Canvas domain before calling the backend
-- show a loading state while the browser session is open
-- after callback returns, immediately show `Syncing your classes...`
-- if `canvas-sync` returns partial warnings, still show success with a softer message like `Most of your classes are ready. A few items are still syncing.`
+```ts
+createStudyPlannerSnapshot(assignments, {
+  now: new Date(),
+  lastSyncAt,
+  reminderHistory,
+  dailyPushCount: 0,
+  maxDailyPushes: 2,
+});
+```
 
-## Trust-sensitive frontend behavior
+## UX rules
 
-- never tell the student Canvas is connected until `canvas-oauth-callback` succeeds
-- never show `All caught up` until the first sync finishes
-- if sync status is `partial`, do not hide the warning, surface it in a calm way
+- Do not show `Canvas connected` until the callback actually succeeds.
+- Do not show `All caught up` until `canvas-sync` finishes.
+- If sync returns warnings, surface a partial-success message instead of pretending everything is clean.
+- If Supabase env is missing, fall back honestly. Do not label demo data as live Canvas data.

@@ -1,0 +1,17 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true
+  },
+  "include": [
+    "App.tsx",
+    "index.ts",
+    "studyplanner/**/*.ts"
+  ],
+  "exclude": [
+    "studyplanner/**/*.test.ts",
+    "supabase/**/*",
+    "docs/**/*",
+    "scripts/**/*"
+  ]
+}

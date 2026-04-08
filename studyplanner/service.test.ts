@@ -5,11 +5,11 @@ import {
   fixtureNow,
   mostlyDoneStudentAssignments,
 } from "./fixtures";
-import { createStudyPilotSnapshot } from "./service";
+import { createStudyPlannerSnapshot } from "./service";
 
-describe("createStudyPilotSnapshot", () => {
+describe("createStudyPlannerSnapshot", () => {
   test("returns one consolidated payload for product surfaces", () => {
-    const snapshot = createStudyPilotSnapshot(balancedStudentAssignments, {
+    const snapshot = createStudyPlannerSnapshot(balancedStudentAssignments, {
       now: fixtureNow,
       lastSyncAt: fixtureNow.toISOString(),
     });
@@ -22,7 +22,7 @@ describe("createStudyPilotSnapshot", () => {
   });
 
   test("returns a reassuring empty state when no strong tasks remain", () => {
-    const snapshot = createStudyPilotSnapshot(mostlyDoneStudentAssignments, {
+    const snapshot = createStudyPlannerSnapshot(mostlyDoneStudentAssignments, {
       now: fixtureNow,
       lastSyncAt: fixtureNow.toISOString(),
     });
@@ -33,7 +33,7 @@ describe("createStudyPilotSnapshot", () => {
   });
 
   test("returns a stale-sync empty state when nothing eligible remains", () => {
-    const snapshot = createStudyPilotSnapshot([], {
+    const snapshot = createStudyPlannerSnapshot([], {
       now: fixtureNow,
       lastSyncAt: new Date(fixtureNow.getTime() - 72 * 60 * 60 * 1000).toISOString(),
     });

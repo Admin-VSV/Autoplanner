@@ -79,7 +79,7 @@ Deno.serve(async (request) => {
       return Response.redirect(redirectUrl.toString(), 302);
     }
 
-    return text("Canvas connected successfully. You can return to StudyPilot.");
+    return text("Canvas connected successfully. You can return to Study Planner.");
   } catch (error) {
     return text(error instanceof Error ? error.message : "unknown error", 500);
   }

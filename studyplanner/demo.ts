@@ -8,16 +8,16 @@ import {
 import {
   type RankedAssignment,
   type ReminderCandidate,
-  type StudyPilotAssignment,
+  type StudyPlannerAssignment,
 } from "./recommendation-engine";
-import { createStudyPilotSnapshot } from "./service";
+import { createStudyPlannerSnapshot } from "./service";
 
 type ScenarioName = "balanced" | "overwhelmed" | "mostly-done";
 
 interface DemoScenario {
   name: ScenarioName;
   title: string;
-  assignments: StudyPilotAssignment[];
+  assignments: StudyPlannerAssignment[];
   reminderHistory?: typeof recentReminderHistory;
 }
 
@@ -56,10 +56,10 @@ const context = {
   reminderHistory: scenario.reminderHistory,
 };
 
-const snapshot = createStudyPilotSnapshot(scenario.assignments, context);
+const snapshot = createStudyPlannerSnapshot(scenario.assignments, context);
 
 console.log("");
-console.log(`StudyPilot Demo: ${scenario.title}`);
+console.log(`Study Planner Demo: ${scenario.title}`);
 console.log(`Scenario key: ${scenario.name}`);
 console.log(`Now: ${fixtureNow.toISOString()}`);
 console.log(

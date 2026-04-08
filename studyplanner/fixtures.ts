@@ -1,4 +1,4 @@
-import type { ReminderHistoryEntry, StudyPilotAssignment } from "./recommendation-engine";
+import type { ReminderHistoryEntry, StudyPlannerAssignment } from "./recommendation-engine";
 
 const NOW = new Date("2026-04-05T10:00:00-07:00");
 
@@ -8,7 +8,7 @@ function hoursFromNow(hours: number): string {
 
 export const fixtureNow = NOW;
 
-export const balancedStudentAssignments: StudyPilotAssignment[] = [
+export const balancedStudentAssignments: StudyPlannerAssignment[] = [
   {
     assignmentId: "math-quiz",
     courseId: "math",
@@ -47,7 +47,7 @@ export const balancedStudentAssignments: StudyPilotAssignment[] = [
   },
 ];
 
-export const overwhelmedStudentAssignments: StudyPilotAssignment[] = [
+export const overwhelmedStudentAssignments: StudyPlannerAssignment[] = [
   {
     assignmentId: "chem-missing",
     courseId: "chem",
@@ -96,7 +96,7 @@ export const overwhelmedStudentAssignments: StudyPilotAssignment[] = [
   },
 ];
 
-export const mostlyDoneStudentAssignments: StudyPilotAssignment[] = [
+export const mostlyDoneStudentAssignments: StudyPlannerAssignment[] = [
   {
     assignmentId: "done-1",
     courseId: "math",

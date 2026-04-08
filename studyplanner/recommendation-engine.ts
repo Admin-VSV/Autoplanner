@@ -37,7 +37,7 @@ export type RecommendationReason =
   | "course_not_seen_recently"
   | "due_soon";
 
-export interface StudyPilotAssignment {
+export interface StudyPlannerAssignment {
   assignmentId: string;
   courseId: string;
   courseName: string;
@@ -84,7 +84,7 @@ export interface ScoreBreakdown {
   total: number;
 }
 
-export interface RankedAssignment extends StudyPilotAssignment {
+export interface RankedAssignment extends StudyPlannerAssignment {
   assignmentState: AssignmentState;
   dueInHours: number | null;
   importanceScore: number;
@@ -93,6 +93,16 @@ export interface RankedAssignment extends StudyPilotAssignment {
   explanation: string;
   scoreBreakdown: ScoreBreakdown;
   syncFreshness: "fresh" | "warning" | "stale" | "very_stale";
+}
+
+export interface RecommendationDetails {
+  assignmentState: AssignmentState;
+  dueInHours: number | null;
+  bucket: RecommendationBucket;
+  reasons: RecommendationReason[];
+  explanation: string;
+  scoreBreakdown: ScoreBreakdown;
+  syncFreshness: RankedAssignment["syncFreshness"];
 }
 
 export interface ReminderCandidate {
@@ -131,7 +141,7 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
 export function buildTopThree(
-  assignments: StudyPilotAssignment[],
+  assignments: StudyPlannerAssignment[],
   context: RecommendationContext = {},
 ): RankedAssignment[] {
   const ranked = rankAssignments(assignments, context);
@@ -169,7 +179,7 @@ export function buildTopThree(
 }
 
 export function buildReminderCandidates(
-  assignments: StudyPilotAssignment[],
+  assignments: StudyPlannerAssignment[],
   context: ReminderContext = {},
 ): ReminderCandidate[] {
   const now = context.now ?? new Date();
@@ -190,7 +200,7 @@ export function buildReminderCandidates(
 }
 
 export function rankAssignments(
-  assignments: StudyPilotAssignment[],
+  assignments: StudyPlannerAssignment[],
   context: RecommendationContext = {},
 ): RankedAssignment[] {
   const now = context.now ?? new Date();
@@ -233,7 +243,7 @@ function toReminderCandidate(
 }
 
 function buildRankedAssignment(
-  assignment: StudyPilotAssignment,
+  assignment: StudyPlannerAssignment,
   context: RecommendationContext,
   now: Date,
 ): RankedAssignment | null {
@@ -243,6 +253,31 @@ function buildRankedAssignment(
     return null;
   }
 
+  const recommendation = computeRecommendationDetails(assignment, context, now);
+
+  return {
+    ...assignment,
+    manualOverrideState: assignment.manualOverrideState ?? null,
+    isLocked: assignment.isLocked ?? false,
+    isArchivedCourse: assignment.isArchivedCourse ?? false,
+    missing: assignment.missing ?? false,
+    assignmentState: recommendation.assignmentState,
+    dueInHours: recommendation.dueInHours,
+    importanceScore: recommendation.scoreBreakdown.total,
+    bucket: recommendation.bucket,
+    reasons: recommendation.reasons,
+    explanation: recommendation.explanation,
+    scoreBreakdown: recommendation.scoreBreakdown,
+    syncFreshness: recommendation.syncFreshness,
+  };
+}
+
+export function computeRecommendationDetails(
+  assignment: StudyPlannerAssignment,
+  context: RecommendationContext = {},
+  now = context.now ?? new Date(),
+): RecommendationDetails {
+  const assignmentState = classifyAssignmentState(assignment, now);
   const dueInHours = getDueInHours(assignment.dueAt, now);
   const scoreBreakdown = scoreAssignment(
     assignment,
@@ -251,28 +286,23 @@ function buildRankedAssignment(
     context.courseHistory?.[assignment.courseId],
   );
   const bucket = classifyBucket(scoreBreakdown, assignmentState, dueInHours);
+  const syncFreshness = getSyncFreshness(context.lastSyncAt, now);
   const reasons = buildReasons(assignment, assignmentState, dueInHours, scoreBreakdown);
-  const explanation = buildExplanation(reasons, getSyncFreshness(context.lastSyncAt, now));
+  const explanation = buildExplanation(reasons, syncFreshness);
 
   return {
-    ...assignment,
-    manualOverrideState: assignment.manualOverrideState ?? null,
-    isLocked: assignment.isLocked ?? false,
-    isArchivedCourse: assignment.isArchivedCourse ?? false,
-    missing: assignment.missing ?? false,
     assignmentState,
     dueInHours,
-    importanceScore: scoreBreakdown.total,
     bucket,
     reasons,
     explanation,
     scoreBreakdown,
-    syncFreshness: getSyncFreshness(context.lastSyncAt, now),
+    syncFreshness,
   };
 }
 
 export function classifyAssignmentState(
-  assignment: StudyPilotAssignment,
+  assignment: StudyPlannerAssignment,
   now = new Date(),
 ): AssignmentState {
   if (assignment.submissionState === "submitted" || assignment.submissionState === "graded") {
@@ -312,7 +342,7 @@ export function classifyAssignmentState(
 }
 
 export function isEligible(
-  assignment: StudyPilotAssignment,
+  assignment: StudyPlannerAssignment,
   assignmentState = classifyAssignmentState(assignment),
 ): boolean {
   if (assignment.isLocked || assignment.isArchivedCourse) {
@@ -339,7 +369,7 @@ export function isEligible(
 }
 
 export function scoreAssignment(
-  assignment: StudyPilotAssignment,
+  assignment: StudyPlannerAssignment,
   assignmentState: AssignmentState,
   dueInHours: number | null,
   courseHistory?: CourseHistory,
@@ -472,7 +502,7 @@ function getCourseGuardrail(courseHistory?: CourseHistory): number {
   return 0;
 }
 
-function classifyBucket(
+export function classifyBucket(
   scoreBreakdown: ScoreBreakdown,
   assignmentState: AssignmentState,
   dueInHours: number | null,
@@ -500,8 +530,8 @@ function classifyBucket(
   return "general";
 }
 
-function buildReasons(
-  assignment: StudyPilotAssignment,
+export function buildReasons(
+  assignment: StudyPlannerAssignment,
   assignmentState: AssignmentState,
   dueInHours: number | null,
   scoreBreakdown: ScoreBreakdown,
@@ -537,7 +567,7 @@ function buildReasons(
   return reasons.slice(0, 2);
 }
 
-function buildExplanation(
+export function buildExplanation(
   reasons: RecommendationReason[],
   syncFreshness: RankedAssignment["syncFreshness"],
 ): string {
@@ -708,7 +738,7 @@ function dedupeAssignments(assignments: RankedAssignment[]): RankedAssignment[] 
   return deduped;
 }
 
-function getDueInHours(dueAt: string | null, now: Date): number | null {
+export function getDueInHours(dueAt: string | null, now: Date): number | null {
   if (!dueAt) {
     return null;
   }
