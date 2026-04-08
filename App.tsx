@@ -1267,6 +1267,12 @@ function HomeScreen({
       {syncBanner ? <StatusBanner tone={syncBanner.tone} text={syncBanner.text} /> : null}
 
       <SectionTitle kicker="Views" title={`Pick where you want to focus, ${studentName}`} />
+      <SectionTabs currentScreen={null} onNavigate={onOpenSection} />
+
+      <Text style={styles.homeTabHint}>
+        Tap any section above to jump straight in, or use the cards below if you want
+        more context first.
+      </Text>
 
       <View style={styles.homeCardGrid}>
         <HomeShortcutCard
@@ -1996,8 +2002,8 @@ function SectionTabs({
   currentScreen,
   onNavigate,
 }: {
-  currentScreen: Exclude<PlannerScreen, 'home'>;
-  onNavigate: (screen: Screen) => void;
+  currentScreen?: Exclude<PlannerScreen, 'home'> | null;
+  onNavigate: (screen: Exclude<PlannerScreen, 'home'>) => void;
 }) {
   return (
     <ScrollView
@@ -2006,7 +2012,7 @@ function SectionTabs({
       contentContainerStyle={styles.tabRow}
     >
       {SECTION_TABS.map((tab) => {
-        const isActive = tab.screen === currentScreen;
+        const isActive = currentScreen ? tab.screen === currentScreen : false;
 
         return (
           <Pressable
@@ -2783,6 +2789,12 @@ const styles = StyleSheet.create({
   },
   homeCardGrid: {
     gap: 12,
+  },
+  homeTabHint: {
+    color: '#6A5B4D',
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: -4,
   },
   tutorialList: {
     gap: 12,
