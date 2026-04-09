@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -100,6 +101,13 @@ const SECTION_TABS: Array<{
 const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
   ...assignment,
 }));
+
+const CANVAS_LINK_HELP_VIDEO_URL =
+  process.env.EXPO_PUBLIC_CANVAS_LINK_HELP_VIDEO_URL?.trim() ||
+  'file:///C:/Users/vikra/OneDrive/Videos/Screen%20Recordings/Screen%20Recording%202026-04-08%20170237.mp4';
+const CANVAS_LINK_HELP_EMAIL =
+  process.env.EXPO_PUBLIC_CANVAS_LINK_HELP_EMAIL?.trim() ||
+  'admin.git.26@gmail.com';
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
@@ -508,6 +516,50 @@ export default function App() {
     }
   }
 
+  async function handleOpenCanvasLinkVideo() {
+    try {
+      const canOpen = await Linking.canOpenURL(CANVAS_LINK_HELP_VIDEO_URL);
+      if (!canOpen) {
+        throw new Error('Could not open the Canvas link tutorial video on this device.');
+      }
+
+      await Linking.openURL(CANVAS_LINK_HELP_VIDEO_URL);
+      setSyncState('idle');
+      setSyncMessage('Watch the video, copy your Canvas calendar feed link, then paste it above.');
+    } catch (error) {
+      setSyncState('error');
+      setSyncMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not open the Canvas link tutorial video.',
+      );
+    }
+  }
+
+  async function handleEmailForCanvasLink() {
+    const subject = encodeURIComponent('Need help finding Canvas calendar feed link');
+    const body = encodeURIComponent(
+      "Hi, I don't have my Canvas calendar feed link yet. Please help me find it.",
+    );
+    const mailtoUrl = `mailto:${CANVAS_LINK_HELP_EMAIL}?subject=${subject}&body=${body}`;
+
+    try {
+      const canOpen = await Linking.canOpenURL(mailtoUrl);
+      if (!canOpen) {
+        throw new Error('No email app was found. Please send an email manually.');
+      }
+
+      await Linking.openURL(mailtoUrl);
+    } catch (error) {
+      setSyncState('error');
+      setSyncMessage(
+        error instanceof Error
+          ? error.message
+          : `Could not open email. Contact ${CANVAS_LINK_HELP_EMAIL} manually.`,
+      );
+    }
+  }
+
   async function handleRefresh() {
     try {
       setSyncState('syncing');
@@ -688,6 +740,8 @@ export default function App() {
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onBack={() => setScreen('onboarding')}
           onConnect={handleCanvasConnect}
+          onOpenHelpVideo={handleOpenCanvasLinkVideo}
+          onEmailForLink={handleEmailForCanvasLink}
         />
       </SafeAreaView>
     );
@@ -1095,6 +1149,8 @@ function ConnectCanvasScreen({
   onCalendarFeedUrlChange,
   onBack,
   onConnect,
+  onOpenHelpVideo,
+  onEmailForLink,
 }: {
   studentName: string;
   canvasDomain: string;
@@ -1105,6 +1161,8 @@ function ConnectCanvasScreen({
   onCalendarFeedUrlChange: (value: string) => void;
   onBack: () => void;
   onConnect: () => void;
+  onOpenHelpVideo: () => void;
+  onEmailForLink: () => void;
 }) {
   const isBusy = syncState === 'connecting' || syncState === 'syncing';
 
@@ -1125,6 +1183,17 @@ function ConnectCanvasScreen({
         </Text>
 
         <Text style={styles.inputLabel}>Canvas calendar feed URL</Text>
+        <Text style={styles.helperText}>
+          Need help finding it? Watch the video, copy your link, then paste it here.
+        </Text>
+        <View style={styles.connectHelpActions}>
+          <Pressable style={styles.secondaryButtonTight} onPress={onOpenHelpVideo}>
+            <Text style={styles.secondaryButtonText}>Watch video to find link</Text>
+          </Pressable>
+          <Pressable style={styles.secondaryButtonTight} onPress={onEmailForLink}>
+            <Text style={styles.secondaryButtonText}>I do not have this link</Text>
+          </Pressable>
+        </View>
         <TextInput
           value={calendarFeedUrl}
           onChangeText={onCalendarFeedUrlChange}
@@ -2659,6 +2728,16 @@ const styles = StyleSheet.create({
     color: '#6B5A4A',
     fontSize: 13,
     fontWeight: '700',
+  },
+  helperText: {
+    marginTop: 8,
+    color: '#6B5C4E',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  connectHelpActions: {
+    marginTop: 10,
+    gap: 8,
   },
   input: {
     marginTop: 8,
