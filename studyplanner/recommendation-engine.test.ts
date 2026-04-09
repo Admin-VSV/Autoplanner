@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildTopThree,
   buildReminderCandidates,
+  computeRecommendationDetails,
   classifyAssignmentState,
   getSyncFreshness,
   type StudyPlannerAssignment,
@@ -194,6 +195,53 @@ describe("buildTopThree", () => {
 
     expect(topThree[0]?.explanation.startsWith("Based on your last sync,")).toBe(
       true,
+    );
+  });
+
+  test("makes missing high-point work sound more specific", () => {
+    const details = computeRecommendationDetails(
+      assignment({
+        title: "Research essay",
+        dueAt: hoursFromNow(-6),
+        pointsPossible: 100,
+        submissionState: "missing",
+        missing: true,
+      }),
+      { now: NOW, lastSyncAt: NOW.toISOString() },
+    );
+
+    expect(details.explanation).toBe(
+      "Why this matters: it may already be missing and it could hit your grade hard.",
+    );
+  });
+
+  test("calls out quick wins more clearly for near-term work", () => {
+    const details = computeRecommendationDetails(
+      assignment({
+        title: "Unit quiz",
+        dueAt: hoursFromNow(8),
+        pointsPossible: 10,
+      }),
+      { now: NOW, lastSyncAt: NOW.toISOString() },
+    );
+
+    expect(details.explanation).toBe(
+      "Why this matters: it's due tomorrow and looks like a quick win.",
+    );
+  });
+
+  test("explains high-point due-soon work more clearly", () => {
+    const details = computeRecommendationDetails(
+      assignment({
+        title: "Final essay",
+        dueAt: hoursFromNow(60),
+        pointsPossible: 100,
+      }),
+      { now: NOW, lastSyncAt: NOW.toISOString() },
+    );
+
+    expect(details.explanation).toBe(
+      "Why this matters: it's due soon and worth enough points to matter.",
     );
   });
 });
