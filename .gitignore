@@ -11,6 +11,7 @@ web-build/
 expo-env.d.ts
 apps/mobile/expo-start*.log
 apps/mobile/expo-web*.log
+tmp-web/
 
 # Native
 .kotlin/
