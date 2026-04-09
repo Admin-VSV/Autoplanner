@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { createStudyPlannerSnapshot } from "../studyplanner/service.ts";
@@ -314,10 +314,8 @@ function slugify(value) {
 
 function buildFixtureUrl() {
   const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-  const commitSha = execSync("git rev-parse HEAD", {
-    cwd: repoRoot,
-    encoding: "utf8",
-  }).trim();
+  const fixturePath = `${repoRoot}qa-fixtures/canvas-calendar-sample.ics`;
+  const raw = readFileSync(fixturePath, "utf8");
 
-  return `https://raw.githubusercontent.com/Admin-VSV/studyplanner/${commitSha}/qa-fixtures/canvas-calendar-sample.ics`;
+  return `data:text/calendar;base64,${Buffer.from(raw, "utf8").toString("base64")}`;
 }
