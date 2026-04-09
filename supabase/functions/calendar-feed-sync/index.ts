@@ -49,6 +49,16 @@ Deno.serve(async (request) => {
       return json({ error: "feedUrl is required" }, 400);
     }
 
+    if (!isValidCanvasFeedUrl(feedUrl)) {
+      return json(
+        {
+          error:
+            "invalid Canvas calendar feed URL. Use your personal .ics link from your school.instructure.com account",
+        },
+        400,
+      );
+    }
+
     const { data: connection, error: connectionError } = await adminClient
       .from("calendar_feed_connections")
       .upsert({
@@ -87,4 +97,17 @@ function json(payload: unknown, status = 200) {
       ...corsHeaders,
     },
   });
+}
+
+function isValidCanvasFeedUrl(feedUrl: string) {
+  try {
+    const url = new URL(feedUrl);
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.hostname.toLowerCase().includes("instructure.com") &&
+      /\/feeds\/calendars\/.+\.ics(\?.*)?$/i.test(url.pathname + url.search)
+    );
+  } catch {
+    return false;
+  }
 }

@@ -22,3 +22,18 @@ export type CanvasConnectionStatusRow = {
 export type CanvasConnectionDetailsRow = CanvasConnectionStatusRow & {
   canvas_domain: string | null;
 };
+
+export type ReminderPreferenceRow = {
+  reminders_enabled: boolean;
+  max_daily_reminders: number;
+};
+
+export type ReminderDeliveryRow = {
+  assignment_id: string;
+  priority: 'critical' | 'high' | 'medium' | string;
+  sent_at: string | null;
+};
+
+export type ProfileRow = {
+  display_name: string | null;
+};

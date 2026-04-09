@@ -5,12 +5,16 @@ import { Platform } from 'react-native';
 
 import type {
   ManualOverrideState,
+  ReminderHistoryEntry,
   StudyPlannerAssignment,
 } from '../studyplanner/recommendation-engine';
 import type {
   CanvasConnectionDetailsRow,
   CanvasConnectionStatusRow,
   DashboardFeedRow,
+  ProfileRow,
+  ReminderDeliveryRow,
+  ReminderPreferenceRow,
 } from './contracts';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -47,6 +51,65 @@ export type CalendarBackendSnapshot = {
   lastSyncAt: string | null;
   feedUrl: string | null;
 };
+
+export type ReminderSettings = {
+  remindersEnabled: boolean;
+  maxDailyReminders: number;
+};
+
+export async function loadStudentProfileName(): Promise<string> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const { data, error } = await client
+    .from('profiles')
+    .select('display_name')
+    .eq('user_id', session.user.id)
+    .maybeSingle<ProfileRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data?.display_name?.trim() ?? '';
+}
+
+export async function saveStudentProfileName(displayName: string): Promise<string> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+  const trimmed = displayName.trim();
+
+  const { data, error } = await client
+    .from('profiles')
+    .upsert(
+      {
+        user_id: session.user.id,
+        display_name: trimmed || null,
+      },
+      { onConflict: 'user_id' },
+    )
+    .select('display_name')
+    .single<ProfileRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data.display_name?.trim() ?? '';
+}
+
+export async function updateStudentEmail(nextEmail: string): Promise<void> {
+  const client = getBackendClient();
+  await requireStudentSession();
+
+  const { error } = await client.auth.updateUser({
+    email: nextEmail.trim().toLowerCase(),
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
 
 function getSupabaseUrl() {
   return process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
@@ -369,6 +432,136 @@ export async function markCalendarAssignmentOverride(
   const { error } = await client.rpc('mark_calendar_assignment_override', {
     target_assignment_id: assignmentId,
     next_status: override,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function loadReminderSettings(): Promise<ReminderSettings> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const { data, error } = await client
+    .from('reminder_preferences')
+    .select('reminders_enabled,max_daily_reminders')
+    .eq('user_id', session.user.id)
+    .maybeSingle<ReminderPreferenceRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (data) {
+    return {
+      remindersEnabled: data.reminders_enabled,
+      maxDailyReminders: data.max_daily_reminders,
+    };
+  }
+
+  const defaults = {
+    user_id: session.user.id,
+    reminders_enabled: true,
+    max_daily_reminders: 2,
+  };
+
+  const { data: created, error: createError } = await client
+    .from('reminder_preferences')
+    .upsert(defaults, { onConflict: 'user_id' })
+    .select('reminders_enabled,max_daily_reminders')
+    .single<ReminderPreferenceRow>();
+
+  if (createError) {
+    throw new Error(createError.message);
+  }
+
+  return {
+    remindersEnabled: created.reminders_enabled,
+    maxDailyReminders: created.max_daily_reminders,
+  };
+}
+
+export async function saveReminderSettings(settings: ReminderSettings): Promise<ReminderSettings> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const { data, error } = await client
+    .from('reminder_preferences')
+    .upsert(
+      {
+        user_id: session.user.id,
+        reminders_enabled: settings.remindersEnabled,
+        max_daily_reminders: settings.maxDailyReminders,
+      },
+      { onConflict: 'user_id' },
+    )
+    .select('reminders_enabled,max_daily_reminders')
+    .single<ReminderPreferenceRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return {
+    remindersEnabled: data.reminders_enabled,
+    maxDailyReminders: data.max_daily_reminders,
+  };
+}
+
+export async function loadReminderHistory(limit = 50): Promise<ReminderHistoryEntry[]> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const { data, error } = await client
+    .from('reminder_deliveries')
+    .select('assignment_id,priority,sent_at')
+    .eq('user_id', session.user.id)
+    .eq('status', 'sent')
+    .not('sent_at', 'is', null)
+    .order('sent_at', { ascending: false })
+    .limit(limit)
+    .returns<ReminderDeliveryRow[]>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? [])
+    .filter((row) => row.sent_at)
+    .map((row) => ({
+      assignmentId: row.assignment_id,
+      priority: row.priority === 'critical' || row.priority === 'high' ? row.priority : 'medium',
+      sentAt: row.sent_at as string,
+    }));
+}
+
+export async function loadTodayReminderCount(): Promise<number> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+  const startOfDayIso = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+
+  const { count, error } = await client
+    .from('reminder_deliveries')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', session.user.id)
+    .eq('status', 'sent')
+    .gte('sent_at', startOfDayIso);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return count ?? 0;
+}
+
+export async function registerDevicePushToken(token: string, platformName: string) {
+  const client = getBackendClient();
+  await requireStudentSession();
+
+  const { error } = await client.rpc('register_device_push_token', {
+    token,
+    platform_name: platformName,
   });
 
   if (error) {

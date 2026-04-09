@@ -76,19 +76,19 @@ Important fields:
 
 ## Files
 
-- [service.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.ts)
+- [service.ts](./service.ts)
   Main service wrapper for app/backend integration.
-- [recommendation-engine.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.ts)
+- [recommendation-engine.ts](./recommendation-engine.ts)
   Core ranking, top-3, reminder, and copy logic.
-- [fixtures.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/fixtures.ts)
+- [fixtures.ts](./fixtures.ts)
   Sample students for demoing and QA.
-- [demo.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/demo.ts)
+- [demo.ts](./demo.ts)
   Terminal demo output for scenarios.
-- [service.test.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.test.ts)
+- [service.test.ts](./service.test.ts)
   Service-level tests.
-- [recommendation-engine.test.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.test.ts)
+- [recommendation-engine.test.ts](./recommendation-engine.test.ts)
   Lower-level engine behavior tests.
-- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
+- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](../STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
   Product spec and decision rules.
 
 ## Run The Demo
