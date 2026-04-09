@@ -4,6 +4,11 @@ import { createClient, type Session, type SupabaseClient } from '@supabase/supab
 import { Platform } from 'react-native';
 
 import type {
+  ReminderPreferences,
+  ReminderPreferencesUpdate,
+  StudyPlannerSnapshotResponse,
+} from './contracts';
+import type {
   ManualOverrideState,
   StudyPlannerAssignment,
 } from '../studyplanner/recommendation-engine';
@@ -13,22 +18,6 @@ WebBrowser.maybeCompleteAuthSession();
 const DEFAULT_SUPABASE_URL = 'https://ywnnxsfztmjmpyauzlry.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3bm54c2Z6dG1qbXB5YXV6bHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjU5NjMsImV4cCI6MjA5MTAwMTk2M30.a63zuz0Yvo6z52hXQb8h73lUpSu_n8k0RyDyXuJyELk';
-
-type StudyPlannerSnapshotResponse = {
-  assignments: StudyPlannerAssignment[];
-  reminderHistory: Array<{
-    assignmentId: string;
-    sentAt: string;
-    priority: 'critical' | 'high' | 'medium';
-  }>;
-  dailyPushCount: number;
-  maxDailyPushes: number;
-  lastSyncAt: string | null;
-  canvasDomain: string | null;
-  syncStatus: string | null;
-  lastSyncErrorMessage: string | null;
-  nextSyncAt: string | null;
-};
 
 type CalendarConnectionRow = {
   feed_url: string;
@@ -51,11 +40,7 @@ export type BackendSnapshot = {
   assignments: StudyPlannerAssignment[];
   lastSyncAt: string | null;
   canvasDomain: string | null;
-  reminderHistory: Array<{
-    assignmentId: string;
-    sentAt: string;
-    priority: 'critical' | 'high' | 'medium';
-  }>;
+  reminderHistory: StudyPlannerSnapshotResponse['reminderHistory'];
   dailyPushCount: number;
   maxDailyPushes: number;
   syncStatus: string | null;
@@ -294,6 +279,36 @@ export async function loadBackendSnapshot(): Promise<BackendSnapshot> {
   };
 }
 
+export async function loadReminderPreferences(): Promise<ReminderPreferences> {
+  const client = getBackendClient();
+  const { data, error } = await client.rpc('get_reminder_preferences');
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return mapReminderPreferencesRow(data);
+}
+
+export async function saveReminderPreferences(
+  input: ReminderPreferencesUpdate,
+): Promise<ReminderPreferences> {
+  const client = getBackendClient();
+  const { data, error } = await client.rpc('upsert_reminder_preferences', {
+    next_reminders_enabled: input.remindersEnabled,
+    next_preferred_channel: input.preferredChannel,
+    next_quiet_hours_start: input.quietHoursStart,
+    next_quiet_hours_end: input.quietHoursEnd,
+    next_max_daily_reminders: input.maxDailyReminders,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return mapReminderPreferencesRow(data);
+}
+
 export async function markAssignmentOverride(
   assignmentId: string,
   override: Exclude<ManualOverrideState, 'dismissed_today' | null>,
@@ -394,6 +409,18 @@ function mapOverrideState(value: string | null): ManualOverrideState {
   }
 
   return null;
+}
+
+function mapReminderPreferencesRow(row: any): ReminderPreferences {
+  return {
+    remindersEnabled: row?.reminders_enabled ?? true,
+    preferredChannel: row?.preferred_channel === 'email' ? 'email' : 'push',
+    quietHoursStart: row?.quiet_hours_start ?? null,
+    quietHoursEnd: row?.quiet_hours_end ?? null,
+    maxDailyReminders: typeof row?.max_daily_reminders === 'number'
+      ? row.max_daily_reminders
+      : 2,
+  };
 }
 
 function mapCalendarAssignmentToAssignment(row: CalendarAssignmentRow): StudyPlannerAssignment {

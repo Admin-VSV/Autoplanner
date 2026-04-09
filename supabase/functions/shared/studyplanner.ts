@@ -55,6 +55,7 @@ export async function buildStudyPlannerSnapshotPayload(params: {
   now?: Date;
 }): Promise<StudyPlannerSnapshotPayload> {
   const now = params.now ?? new Date();
+  await ensureReminderPreferences(params.adminClient, params.userId);
   const [
     assignments,
     reminderHistory,
@@ -93,6 +94,21 @@ export async function buildStudyPlannerSnapshotPayload(params: {
     nextSyncAt: connectionSummary?.next_sync_at ?? null,
     snapshot,
   };
+}
+
+async function ensureReminderPreferences(adminClient: any, userId: string) {
+  const { error } = await adminClient
+    .from("reminder_preferences")
+    .upsert({
+      user_id: userId,
+      reminders_enabled: true,
+      preferred_channel: "push",
+      max_daily_reminders: 2,
+    }, { onConflict: "user_id", ignoreDuplicates: true });
+
+  if (error) {
+    throw error;
+  }
 }
 
 async function loadRecommendationAssignments(adminClient: any, userId: string) {

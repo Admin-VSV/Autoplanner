@@ -21,16 +21,19 @@ import {
   connectCanvasAndSync,
   getStudentSession,
   hasBackendConfig,
+  loadReminderPreferences,
   loadCalendarBackendSnapshot,
   loadBackendSnapshot,
   markCalendarAssignmentOverride,
   markAssignmentOverride,
+  saveReminderPreferences,
   saveCalendarFeedAndSync,
   signInStudent,
   signOutStudent,
   signUpStudent,
   subscribeToStudentAuthChanges,
 } from './lib/backend';
+import type { ReminderPreferences } from './lib/contracts';
 import {
   getDefaultCalendarFeedUrl,
   hasCalendarConfig,
@@ -118,6 +121,10 @@ export default function App() {
   const [reminderHistory, setReminderHistory] = useState<typeof recentReminderHistory>([]);
   const [dailyPushCount, setDailyPushCount] = useState(0);
   const [maxDailyPushes, setMaxDailyPushes] = useState(2);
+  const [preferredReminderChannel, setPreferredReminderChannel] =
+    useState<ReminderPreferences['preferredChannel']>('push');
+  const [quietHoursStart, setQuietHoursStart] = useState<string | null>(null);
+  const [quietHoursEnd, setQuietHoursEnd] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>('idle');
   const [syncMessage, setSyncMessage] = useState('');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -139,6 +146,10 @@ export default function App() {
     setReminderHistory([]);
     setDailyPushCount(0);
     setMaxDailyPushes(2);
+    setPreferredReminderChannel('push');
+    setQuietHoursStart(null);
+    setQuietHoursEnd(null);
+    setNotificationsEnabled(true);
     setSyncState('idle');
     setSyncMessage('');
     setSelectedTaskId(null);
@@ -187,6 +198,14 @@ export default function App() {
     if (backendSnapshot.canvasDomain) {
       setCanvasDomain(backendSnapshot.canvasDomain);
     }
+  }
+
+  function applyReminderPreferences(preferences: ReminderPreferences) {
+    setNotificationsEnabled(preferences.remindersEnabled);
+    setPreferredReminderChannel(preferences.preferredChannel);
+    setQuietHoursStart(preferences.quietHoursStart);
+    setQuietHoursEnd(preferences.quietHoursEnd);
+    setMaxDailyPushes(preferences.maxDailyReminders);
   }
 
   useEffect(() => {
@@ -262,19 +281,24 @@ export default function App() {
 
     async function restoreRemoteSource() {
       try {
-        const [calendarResult, liveResult] = await Promise.allSettled([
+        const [calendarResult, liveResult, reminderPreferencesResult] = await Promise.allSettled([
           loadCalendarBackendSnapshot(),
           loadBackendSnapshot(),
+          loadReminderPreferences(),
         ]);
 
         if (!active) {
           return;
         }
 
+        if (reminderPreferencesResult.status === 'fulfilled') {
+          applyReminderPreferences(reminderPreferencesResult.value);
+        }
+
         if (liveResult.status === 'fulfilled') {
           const liveSnapshot = liveResult.value;
+          applyLiveBackendSnapshot(liveSnapshot);
           if (liveSnapshot.assignments.length > 0 || liveSnapshot.canvasDomain) {
-            applyLiveBackendSnapshot(liveSnapshot);
             setDataMode('live');
             setCalendarState('idle');
             setCalendarMessage('');
@@ -394,6 +418,33 @@ export default function App() {
       setSyncState('error');
       setSyncMessage(
         error instanceof Error ? error.message : 'Could not sign you out right now.',
+      );
+    }
+  }
+
+  async function handleNotificationsChange(value: boolean) {
+    setNotificationsEnabled(value);
+
+    if (!hasBackendConfig() || !authSession) {
+      return;
+    }
+
+    try {
+      const preferences = await saveReminderPreferences({
+        remindersEnabled: value,
+        preferredChannel: preferredReminderChannel,
+        quietHoursStart,
+        quietHoursEnd,
+        maxDailyReminders: maxDailyPushes,
+      });
+      applyReminderPreferences(preferences);
+    } catch (error) {
+      setNotificationsEnabled((current) => !value);
+      setSyncState('error');
+      setSyncMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not save reminder settings right now.',
       );
     }
   }
@@ -721,7 +772,9 @@ export default function App() {
           calendarMessage={calendarMessage}
           calendarEvents={calendarEvents}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
-          onNotificationsChange={setNotificationsEnabled}
+          onNotificationsChange={(value) => {
+            void handleNotificationsChange(value);
+          }}
           onOpenTutorial={() => setScreen('tutorial')}
           onBack={() => setScreen('home')}
           onRefresh={handleRefresh}
