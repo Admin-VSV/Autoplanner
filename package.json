@@ -18,6 +18,8 @@
     "supabase:deploy:functions": "npx --yes supabase@2.85.0 functions deploy canvas-oauth-start canvas-oauth-callback canvas-token-connect canvas-sync studyplanner-snapshot calendar-feed-sync scheduled-sync reminder-dispatch",
     "supabase:deploy": "node ./scripts/run-supabase-deploy.mjs",
     "supabase:setup": "node ./scripts/run-supabase-deploy.mjs",
+    "supabase:set-canvas-secrets": "node ./scripts/set-canvas-secrets.mjs",
+    "qa:supported-modes": "node --experimental-strip-types ./scripts/qa-supported-modes.mjs",
     "test:backend": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
   },
   "dependencies": {

@@ -1,0 +1,59 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//StudyPlanner//Calendar QA//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:StudyPlanner QA Calendar
+X-WR-CALDESC:Sanitized Canvas-style calendar feed used for StudyPlanner QA.
+BEGIN:VEVENT
+DTSTAMP:20260408T150000Z
+UID:event-assignment-9001001
+DTSTART;VALUE=DATE:20260409
+CLASS:PUBLIC
+DESCRIPTION:Short review set to finish before class.
+SEQUENCE:0
+SUMMARY:Unit 6 Quick Review [MTH101 [Teacher - School]]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=course_101&month=04&year=2026#assignment_9001001
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20260408T151000Z
+UID:event-assignment-9001002
+DTSTART:20260409T210000Z
+DTEND:20260409T213000Z
+CLASS:PUBLIC
+DESCRIPTION:Slides practice and short written response.
+SEQUENCE:0
+SUMMARY:Spanish Slides Practice [WLA201 [Teacher - School]]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=course_201&month=04&year=2026#assignment_9001002
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20260408T152000Z
+UID:event-assignment-9001003
+DTSTART;VALUE=DATE:20260410
+CLASS:PUBLIC
+DESCRIPTION:Worth a large portion of the unit grade.
+SEQUENCE:0
+SUMMARY:Cell Transport Lab Report [SCI301 [Teacher - School]]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=course_301&month=04&year=2026#assignment_9001003
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20260408T153000Z
+UID:event-assignment-9001004
+DTSTART;VALUE=DATE:20260411
+CLASS:PUBLIC
+DESCRIPTION:Annotated notes and one short paragraph.
+SEQUENCE:0
+SUMMARY:History Reading Notes [SOC401 [Teacher - School]]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=course_401&month=04&year=2026#assignment_9001004
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20260408T154000Z
+UID:event-assignment-9001005
+DTSTART;VALUE=DATE:20260412
+CLASS:PUBLIC
+DESCRIPTION:Canvas-style assignment event to verify parser ordering.
+SEQUENCE:0
+SUMMARY:Geometry Exit Ticket [MTH101 [Teacher - School]]
+URL;VALUE=URI:https://school.instructure.com/calendar?include_contexts=course_101&month=04&year=2026#assignment_9001005
+END:VEVENT
+END:VCALENDAR
