@@ -27,19 +27,19 @@ jwt_expiry = 3600
 enable_signup = true
 
 [functions.canvas-sync]
-verify_jwt = true
+verify_jwt = false
 
 [functions.canvas-oauth-start]
-verify_jwt = true
+verify_jwt = false
 
 [functions.canvas-oauth-callback]
 verify_jwt = false
 
 [functions.canvas-token-connect]
-verify_jwt = true
+verify_jwt = false
 
 [functions.studyplanner-snapshot]
-verify_jwt = true
+verify_jwt = false
 
 [functions.calendar-feed-sync]
 verify_jwt = false
