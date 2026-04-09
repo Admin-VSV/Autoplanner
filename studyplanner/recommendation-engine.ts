@@ -571,17 +571,60 @@ export function buildExplanation(
   reasons: RecommendationReason[],
   syncFreshness: RankedAssignment["syncFreshness"],
 ): string {
-  const fragments = reasons.map(reasonToFragment);
-  const base =
-    fragments.length === 0
-      ? "Why this matters: it is one of the most important tasks right now."
-      : `Why this matters: ${joinReasonFragments(fragments)}.`;
+  const base = `Why this matters: ${buildExplanationBody(reasons)}`;
 
   if (syncFreshness === "very_stale") {
     return `Based on your last sync, ${base.charAt(0).toLowerCase()}${base.slice(1)}`;
   }
 
   return base;
+}
+
+function buildExplanationBody(reasons: RecommendationReason[]): string {
+  const reasonSet = new Set(reasons);
+
+  if (reasonSet.has("looks_missing") && reasonSet.has("worth_lot_of_points")) {
+    return "it may already be missing and it could hit your grade hard.";
+  }
+
+  if (reasonSet.has("overdue") && reasonSet.has("worth_lot_of_points")) {
+    return "it's overdue and worth a lot of points, so it can affect your grade quickly.";
+  }
+
+  if (reasonSet.has("due_today") && reasonSet.has("quick_to_finish")) {
+    return "it's due today and looks like a quick win.";
+  }
+
+  if (reasonSet.has("due_tomorrow") && reasonSet.has("quick_to_finish")) {
+    return "it's due tomorrow and looks like a quick win.";
+  }
+
+  if (reasonSet.has("due_soon") && reasonSet.has("worth_lot_of_points")) {
+    return "it's due soon and worth enough points to matter.";
+  }
+
+  if (reasonSet.has("overdue") && reasonSet.has("quick_to_finish")) {
+    return "it's overdue and could be one of the fastest tasks to clear.";
+  }
+
+  if (reasonSet.has("looks_missing")) {
+    return "it may already be missing, so it needs a quick check.";
+  }
+
+  if (reasonSet.has("worth_lot_of_points")) {
+    return "it's worth a lot of points, so it can move your grade more than smaller tasks.";
+  }
+
+  if (reasonSet.has("quick_to_finish")) {
+    return "it looks like a quick win you could clear fast.";
+  }
+
+  const fragments = reasons.map(reasonToFragment);
+  if (fragments.length === 0) {
+    return "it is one of the most important tasks right now.";
+  }
+
+  return `${joinReasonFragments(fragments)}.`;
 }
 
 function reasonToFragment(reason: RecommendationReason): string {

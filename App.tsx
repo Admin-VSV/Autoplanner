@@ -300,7 +300,7 @@ export default function App() {
 
         setAuthSession(existingSession);
         setAuthState(existingSession ? 'signed_in' : 'signed_out');
-        setScreen(existingSession ? 'onboarding' : 'auth');
+        setScreen(existingSession ? 'home' : 'auth');
       } catch (error) {
         if (!active) {
           return;
@@ -331,7 +331,7 @@ export default function App() {
         setAuthMessage('');
         setHasRestoredRemoteSource(false);
         if (screen === 'auth') {
-          setScreen('onboarding');
+          setScreen('home');
         }
         return;
       }
@@ -869,6 +869,17 @@ export default function App() {
         <View style={styles.backgroundOrbTop} />
         <View style={styles.backgroundOrbBottom} />
         <LoadingScreen message="Restoring your Study Planner account..." />
+      </SafeAreaView>
+    );
+  }
+
+  if (hasBackendConfig() && authState === 'signed_in' && !hasRestoredRemoteSource) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <LoadingScreen message="Loading your Study Planner workspace..." />
       </SafeAreaView>
     );
   }
