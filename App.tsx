@@ -103,8 +103,7 @@ const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
 }));
 
 const CANVAS_LINK_HELP_VIDEO_URL =
-  process.env.EXPO_PUBLIC_CANVAS_LINK_HELP_VIDEO_URL?.trim() ||
-  'file:///C:/Users/vikra/OneDrive/Videos/Screen%20Recordings/Screen%20Recording%202026-04-08%20170237.mp4';
+  process.env.EXPO_PUBLIC_CANVAS_LINK_HELP_VIDEO_URL?.trim() || '';
 const CANVAS_LINK_HELP_EMAIL =
   process.env.EXPO_PUBLIC_CANVAS_LINK_HELP_EMAIL?.trim() ||
   'admin.git.26@gmail.com';
@@ -290,6 +289,18 @@ export default function App() {
             setScreen('home');
           }
         }
+
+        if (calendarFeedUrl.trim()) {
+          try {
+            await connectCalendarDirect(
+              calendarFeedUrl.trim(),
+              'Hosted sync is not ready yet, so Study Planner restored your direct calendar view on this device.',
+            );
+          } catch {
+            setSyncState('idle');
+            setSyncMessage('');
+          }
+        }
       } finally {
         if (active) {
           setHasRestoredRemoteSource(true);
@@ -404,11 +415,7 @@ export default function App() {
     setCalendarMessage('');
     setDataMode('calendar');
     setSyncState(reason ? 'partial' : 'idle');
-    setSyncMessage(
-      reason
-        ? `${reason} Study Planner switched to direct calendar mode on this device so you can keep testing.`
-        : '',
-    );
+    setSyncMessage(reason ?? '');
     setScreen('home');
   }
 
@@ -518,6 +525,12 @@ export default function App() {
 
   async function handleOpenCanvasLinkVideo() {
     try {
+      if (!CANVAS_LINK_HELP_VIDEO_URL) {
+        throw new Error(
+          `No tutorial video is set up yet. Use "I do not have this link" to contact ${CANVAS_LINK_HELP_EMAIL}.`,
+        );
+      }
+
       const canOpen = await Linking.canOpenURL(CANVAS_LINK_HELP_VIDEO_URL);
       if (!canOpen) {
         throw new Error('Could not open the Canvas link tutorial video on this device.');
@@ -2395,14 +2408,18 @@ function normalizeCalendarConnectError(error: unknown) {
     error instanceof Error ? error.message.trim() : 'Hosted calendar sync is unavailable.';
 
   if (/Requested function was not found|NOT_FOUND|Failed to fetch/i.test(raw)) {
-    return 'Hosted calendar sync is not deployed yet.';
+    return 'Hosted calendar sync is not ready yet.';
   }
 
   if (/Sign in to your Study Planner account/i.test(raw)) {
     return raw;
   }
 
-  return `Hosted calendar sync hit an error: ${raw}`;
+  if (/Connection refused|tcp connect error|NetworkError|error sending request/i.test(raw)) {
+    return 'Hosted calendar sync could not reach your calendar right now.';
+  }
+
+  return 'Hosted calendar sync ran into a problem, so Study Planner will try direct calendar mode on this device.';
 }
 
 function normalizeDirectCalendarError(error: unknown) {
