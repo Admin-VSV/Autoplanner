@@ -2,6 +2,7 @@
   "name": "studyplanner",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -19,8 +20,10 @@
     "supabase:deploy": "node ./scripts/run-supabase-deploy.mjs",
     "supabase:setup": "node ./scripts/run-supabase-deploy.mjs",
     "supabase:set-canvas-secrets": "node ./scripts/set-canvas-secrets.mjs",
+    "test": "node ./scripts/run-tests.mjs",
+    "test:typecheck": "npx tsc --noEmit",
     "qa:supported-modes": "node --experimental-strip-types ./scripts/qa-supported-modes.mjs",
-    "test:backend": "echo Install Deno first, then run: deno test .\\supabase\\functions\\shared\\__tests__ --allow-none"
+    "test:backend": "node ./scripts/run-tests.mjs --backend-only"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
