@@ -1,30 +1,9 @@
 {
-  "name": "mobile",
-  "version": "1.0.0",
-  "main": "index.ts",
+  "name": "@studyplanner/mobile",
+  "private": true,
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@react-native-async-storage/async-storage": "^3.0.2",
-    "@supabase/supabase-js": "^2.101.1",
-    "expo": "~54.0.33",
-    "expo-linking": "^55.0.11",
-    "expo-status-bar": "~3.0.9",
-    "expo-web-browser": "^55.0.12",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
-    "react-native": "0.81.5",
-    "react-native-url-polyfill": "^3.0.0",
-    "react-native-web": "^0.21.0"
-  },
-  "devDependencies": {
-    "@types/react": "~19.1.0",
-    "typescript": "~5.9.2"
-  },
-  "private": true
+    "start": "npm --prefix ../.. run start",
+    "web": "npm --prefix ../.. run web",
+    "typecheck": "npm --prefix ../.. run typecheck"
+  }
 }

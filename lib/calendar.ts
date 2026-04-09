@@ -16,6 +16,24 @@ export function hasCalendarConfig(feedUrl?: string | null) {
   return Boolean((feedUrl ?? getDefaultCalendarFeedUrl()).trim());
 }
 
+export function isValidCanvasFeedUrl(feedUrl: string) {
+  const trimmed = feedUrl.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  try {
+    const url = new URL(trimmed);
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.hostname.toLowerCase().includes('instructure.com') &&
+      /\/feeds\/calendars\/.+\.ics(\?.*)?$/i.test(url.pathname + url.search)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function loadCalendarEvents(
   feedUrl?: string | null,
   limit = 50,

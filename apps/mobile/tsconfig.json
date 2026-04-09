@@ -1,16 +1,4 @@
 {
-  "extends": "expo/tsconfig.base",
-  "compilerOptions": {
-    "strict": true,
-    "baseUrl": "."
-  },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    "../../studypilot/service.ts",
-    "../../studypilot/recommendation-engine.ts"
-  ],
-  "exclude": [
-    "../../studypilot/**/*.test.ts"
-  ]
+  "extends": "../../tsconfig.json",
+  "include": ["App.tsx", "index.ts"]
 }

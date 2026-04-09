@@ -49,17 +49,17 @@ const snapshot = createStudyPlannerSnapshot(assignments, {
 
 ## Files
 
-- [README.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/README.md)
+- [README.md](./README.md)
   Quickstart for teammates.
-- [service.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/service.ts)
+- [service.ts](./service.ts)
   Main integration API.
-- [recommendation-engine.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/recommendation-engine.ts)
+- [recommendation-engine.ts](./recommendation-engine.ts)
   Core logic.
-- [fixtures.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/fixtures.ts)
+- [fixtures.ts](./fixtures.ts)
   Example students.
-- [demo.ts](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/studyplanner/demo.ts)
+- [demo.ts](./demo.ts)
   Terminal demo.
-- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](/Users/vikra/OneDrive/Desktop/coding%20projects/studyplanner/STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
+- [STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md](../STUDYPLANNER_PART3_RECOMMENDATION_LOGIC.md)
   Full product spec.
 
 ## How To Run It

@@ -3,7 +3,8 @@
 This repo now contains the integrated StudyPlanner V1 build:
 
 - `studyplanner/`: person 3's recommendation engine and tests
-- root Expo app: sign in, onboarding, planner views, and calendar/live flows
+- root Expo app: sign in, onboarding, planner views, and calendar/live/manual flows
+- `apps/mobile/`: compatibility entry points for teammates expecting the mobile workspace layout
 - `supabase/`: backend schema, functions, migrations, and sync infrastructure
 
 StudyPlanner is optimized for one promise:
@@ -14,6 +15,8 @@ StudyPlanner is optimized for one promise:
 
 - `App.tsx`
   Root Expo app with the current planner experience
+- `apps/mobile/`
+  Compatibility entry points that delegate to the same root Expo app
 - `studyplanner/`
   Shared recommendation logic used by the app and backend helpers
 - `supabase/`
@@ -33,6 +36,12 @@ Run the web stack:
 
 ```powershell
 npm run web
+```
+
+Run the mobile compatibility entry:
+
+```powershell
+npm run mobile:start
 ```
 
 Demo the recommendation module:
@@ -58,6 +67,12 @@ This checks the currently supported V1 fallback paths:
 - demo-mode recommendation behavior
 - manual-entry recommendation behavior through the shared service
 
+Run the full repo test command:
+
+```powershell
+npm test
+```
+
 ## Backend
 
 Backend foundation lives under `supabase/` and includes:
@@ -82,6 +97,8 @@ Important migrations:
 - `202604050006_manual_canvas_token_mode.sql`
 - `202604060001_calendar_feed_mode.sql`
 - `202604060002_calendar_feed_scheduler.sql`
+- `202604080001_backend_alignment.sql`
+- `202604080002_reminder_preferences_contracts.sql`
 
 Deploy backend:
 
@@ -115,6 +132,52 @@ Expected deploy env:
 - `SYNC_CRON_SECRET`
 - `REMINDER_CRON_SECRET`
 
+## Frontend/backend contract
+
+Frontend reads should use contracts instead of direct table access:
+
+- `studyplanner-snapshot` for normalized assignments plus reminder context
+- `get_reminder_preferences()` and `upsert_reminder_preferences(...)` for settings
+- `get_canvas_connection_status()` for sync status
+- `get_canvas_connection_details()` for sync status plus `canvas_domain`
+
+Direct reads from protected tables like `canvas_connections` are not stable for authenticated app clients.
+
+## OAuth flow
+
+1. App signs the user into Supabase.
+2. App calls `canvas-oauth-start` with the Canvas domain.
+3. Function stores a short-lived `state` row and returns the Canvas authorize URL.
+4. User authorizes against Canvas.
+5. Canvas redirects to `CANVAS_REDIRECT_URI`, which should point to `canvas-oauth-callback`.
+6. Callback validates and consumes the state, exchanges the code, fetches the Canvas profile, and upserts `canvas_connections`.
+7. The next sync can start immediately because `next_sync_at` is set to now.
+
+## Sync flow
+
+Manual sync:
+
+1. App calls `canvas-sync` with the user JWT.
+2. Function loads the active Canvas connection.
+3. If the token is near expiry, it refreshes it first.
+4. Shared sync engine pulls courses, assignments, and submission state.
+5. Assignment state, reminder context inputs, and sync status are upserted.
+6. Sync run is logged and `next_sync_at` advances.
+
+Scheduled sync:
+
+1. Your scheduler calls `scheduled-sync` with `x-sync-secret: $SYNC_CRON_SECRET`.
+2. Function selects due connections with `get_due_canvas_connections(...)`.
+3. Each connection runs through the exact same shared sync engine as manual sync.
+4. Failures move the connection into `error` status and retry later.
+
+Partial sync behavior:
+
+1. If a whole course fails, the run keeps going and logs a `course_sync` warning.
+2. If a single assignment fails, the rest of that course still continues.
+3. Warnings are written to `sync_runs.warnings` and `sync_run_issues`.
+4. The run status becomes `partial` instead of `failed` when some useful data still made it through.
+
 ## What is real now
 
 - this repo is no longer just person 3's logic folder
@@ -122,9 +185,11 @@ Expected deploy env:
 - recommendation logic is shared from `studyplanner/`
 - Canvas API sync, calendar-feed sync, and reminder delivery all exist in the backend
 - per-user isolation is implemented with Supabase RLS
+- manual-entry fallback exists in the root app for schools that block Canvas auth
 
 ## Remaining work
 
 - finish live QA against real student accounts and feed samples
+- add real Canvas OAuth credentials when available
 - continue production hardening for token storage and push delivery reliability
 - polish the product flow now that the repo shape is integrated
