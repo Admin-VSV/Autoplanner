@@ -43,6 +43,21 @@ npm run demo:overwhelmed
 npm run demo:mostly-done
 ```
 
+Run the supported-input QA harness:
+
+```powershell
+npm run qa:supported-modes
+```
+
+This checks the currently supported V1 fallback paths:
+
+- calendar-feed sync against a Canvas-style `.ics` payload
+- top-3 generation
+- reminder generation and suppression after a recent send
+- manual override persistence for calendar assignments
+- demo-mode recommendation behavior
+- manual-entry recommendation behavior through the shared service
+
 ## Backend
 
 Backend foundation lives under `supabase/` and includes:
@@ -69,6 +84,22 @@ Important migrations:
 - `202604060002_calendar_feed_scheduler.sql`
 
 Deploy backend:
+
+```powershell
+npm run supabase:deploy
+```
+
+Set real Canvas OAuth secrets the moment you have them:
+
+```powershell
+$env:SUPABASE_ACCESS_TOKEN="your_sbp_token"
+$env:CANVAS_CLIENT_ID="your_canvas_client_id"
+$env:CANVAS_CLIENT_SECRET="your_canvas_client_secret"
+$env:CANVAS_REDIRECT_URI="https://ywnnxsfztmjmpyauzlry.supabase.co/functions/v1/canvas-oauth-callback"
+npm run supabase:set-canvas-secrets
+```
+
+After setting those secrets, redeploy functions:
 
 ```powershell
 npm run supabase:deploy

@@ -40,6 +40,7 @@ import {
   loadCalendarEvents,
   type CalendarEvent,
 } from './lib/calendar';
+import { loadManualAssignments, saveManualAssignments } from './lib/manualAssignments';
 import { createStudyPlannerSnapshot } from './studyplanner/service';
 import type {
   ManualOverrideState,
@@ -50,7 +51,7 @@ import type {
 type PlannerScreen = 'home' | 'today' | 'upcoming' | 'signals' | 'reminders';
 type Screen = 'auth' | 'onboarding' | 'connect' | PlannerScreen | 'tutorial' | 'settings';
 type SyncState = 'idle' | 'connecting' | 'syncing' | 'partial' | 'error';
-type DataMode = 'demo' | 'calendar' | 'live';
+type DataMode = 'demo' | 'calendar' | 'live' | 'manual';
 type AuthMode = 'sign_in' | 'sign_up';
 type AuthState = 'checking' | 'signed_out' | 'signed_in' | 'demo';
 type CalendarConnectionMode = 'backend' | 'direct';
@@ -66,6 +67,12 @@ type UpcomingAssignment = {
   title: string;
   dueAt: string | null;
   assignmentState: StudyPlannerAssignment['submissionState'];
+};
+type ManualAssignmentDraft = {
+  courseName: string;
+  title: string;
+  dueAtInput: string;
+  pointsPossibleInput: string;
 };
 
 const SECTION_TABS: Array<{
@@ -139,6 +146,15 @@ export default function App() {
   const [calendarConnectionMode, setCalendarConnectionMode] =
     useState<CalendarConnectionMode>('backend');
   const [hasRestoredRemoteSource, setHasRestoredRemoteSource] = useState(false);
+  const [manualAssignments, setManualAssignments] = useState<StudyPlannerAssignment[]>([]);
+  const [hasLoadedManualAssignments, setHasLoadedManualAssignments] = useState(false);
+  const [manualDraft, setManualDraft] = useState<ManualAssignmentDraft>({
+    courseName: '',
+    title: '',
+    dueAtInput: '',
+    pointsPossibleInput: '',
+  });
+  const [manualMessage, setManualMessage] = useState('');
 
   function resetStudentWorkspace() {
     setAssignments([]);
@@ -159,6 +175,7 @@ export default function App() {
     setCalendarMessage('');
     setCalendarConnectionMode('backend');
     setHasRestoredRemoteSource(false);
+    setManualMessage('');
   }
 
   const snapshot = useMemo(() => {
@@ -208,10 +225,67 @@ export default function App() {
     setMaxDailyPushes(preferences.maxDailyReminders);
   }
 
+  function applyManualAssignments(nextAssignments: StudyPlannerAssignment[], activate = true) {
+    setManualAssignments(nextAssignments);
+
+    if (activate) {
+      setAssignments(nextAssignments);
+      setDataMode('manual');
+      setLastSyncAt(new Date().toISOString());
+      setCalendarEvents([]);
+      setCalendarState('idle');
+      setCalendarMessage('');
+      setCalendarConnectionMode('backend');
+    }
+  }
+
+  function resetManualDraft() {
+    setManualDraft({
+      courseName: '',
+      title: '',
+      dueAtInput: '',
+      pointsPossibleInput: '',
+    });
+  }
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreManualAssignments() {
+      const storedAssignments = await loadManualAssignments();
+      if (!active) {
+        return;
+      }
+
+      setManualAssignments(storedAssignments);
+      setHasLoadedManualAssignments(true);
+
+      if (storedAssignments.length > 0 && !hasBackendConfig()) {
+        setAssignments(storedAssignments);
+        setDataMode('manual');
+        setScreen('home');
+      }
+    }
+
+    void restoreManualAssignments();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasLoadedManualAssignments) {
+      return;
+    }
+
+    void saveManualAssignments(manualAssignments);
+  }, [hasLoadedManualAssignments, manualAssignments]);
+
   useEffect(() => {
     if (!hasBackendConfig()) {
       setAuthState('demo');
-      setScreen('onboarding');
+      setScreen(manualAssignments.length > 0 ? 'home' : 'onboarding');
       return;
     }
 
@@ -270,10 +344,10 @@ export default function App() {
       active = false;
       unsubscribe?.();
     };
-  }, []);
+  }, [manualAssignments.length]);
 
   useEffect(() => {
-    if (!hasBackendConfig() || authState !== 'signed_in' || hasRestoredRemoteSource) {
+    if (!hasBackendConfig() || authState !== 'signed_in' || hasRestoredRemoteSource || !hasLoadedManualAssignments) {
       return;
     }
 
@@ -324,6 +398,11 @@ export default function App() {
             setScreen('home');
           }
         }
+
+        if (manualAssignments.length > 0) {
+          applyManualAssignments(manualAssignments);
+          setScreen('home');
+        }
       } finally {
         if (active) {
           setHasRestoredRemoteSource(true);
@@ -336,7 +415,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [authState, hasRestoredRemoteSource]);
+  }, [authState, hasLoadedManualAssignments, hasRestoredRemoteSource, manualAssignments]);
 
   useEffect(() => {
     if (!hasBackendConfig()) {
@@ -446,6 +525,86 @@ export default function App() {
           ? error.message
           : 'Could not save reminder settings right now.',
       );
+    }
+  }
+
+  function handleStartManualMode() {
+    setDataMode('manual');
+    setAssignments(manualAssignments);
+    setLastSyncAt(new Date().toISOString());
+    setSyncState('idle');
+    setSyncMessage('');
+    setCalendarEvents([]);
+    setCalendarState('idle');
+    setCalendarMessage('');
+    setScreen('settings');
+    setManualMessage(
+      manualAssignments.length > 0
+        ? 'Manual mode is ready. Add, update, or clear assignments below.'
+        : 'Manual mode is ready. Add your first assignment below.',
+    );
+  }
+
+  function handleManualDraftChange<K extends keyof ManualAssignmentDraft>(
+    key: K,
+    value: ManualAssignmentDraft[K],
+  ) {
+    setManualDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function handleAddManualAssignment() {
+    const title = manualDraft.title.trim();
+    const courseName = manualDraft.courseName.trim();
+
+    if (!title || !courseName) {
+      setManualMessage('Add both a class name and assignment title so the top 3 stays useful.');
+      return;
+    }
+
+    const parsedDueAt = parseManualDueAtInput(manualDraft.dueAtInput);
+    if (!parsedDueAt) {
+      setManualMessage('Use a due date like 2026-04-10 18:00 or 2026-04-10.');
+      return;
+    }
+
+    const pointsPossible = parseManualPoints(manualDraft.pointsPossibleInput);
+    if (manualDraft.pointsPossibleInput.trim() && pointsPossible === null) {
+      setManualMessage('Points should be a number like 10 or 25.');
+      return;
+    }
+
+    const nextAssignment: StudyPlannerAssignment = {
+      assignmentId: `manual-${Date.now()}`,
+      courseId: `manual-${slugify(courseName)}`,
+      courseName,
+      title,
+      dueAt: parsedDueAt,
+      pointsPossible,
+      submissionState: 'not_submitted',
+      manualOverrideState: null,
+      missing: false,
+    };
+
+    const nextAssignments = [nextAssignment, ...manualAssignments];
+    applyManualAssignments(nextAssignments);
+    resetManualDraft();
+    setManualMessage(`${title} is now in your manual planner list.`);
+    setScreen('home');
+  }
+
+  function handleDeleteManualAssignment(assignmentId: string) {
+    const nextAssignments = manualAssignments.filter((assignment) => assignment.assignmentId !== assignmentId);
+    applyManualAssignments(nextAssignments, dataMode === 'manual');
+    setManualMessage(
+      nextAssignments.length > 0
+        ? 'Manual assignment removed.'
+        : 'Manual list is now empty. You can keep using demo mode or add another assignment.',
+    );
+
+    if (nextAssignments.length === 0 && dataMode === 'manual') {
+      setDataMode('demo');
+      setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
+      setLastSyncAt(new Date().toISOString());
     }
   }
 
@@ -592,6 +751,14 @@ export default function App() {
         return;
       }
 
+      if (dataMode === 'manual') {
+        await delay(250);
+        setLastSyncAt(new Date().toISOString());
+        setSyncState('idle');
+        setSyncMessage('Manual plan refreshed. Add or update assignments any time.');
+        return;
+      }
+
       if (dataMode === 'calendar') {
         if (calendarConnectionMode === 'direct') {
           if (!calendarFeedUrl.trim()) {
@@ -649,6 +816,17 @@ export default function App() {
     );
 
     setSelectedTaskId((current) => (current === assignmentId ? null : current));
+
+    if (dataMode === 'manual') {
+      const nextAssignments = manualAssignments.map((assignment) =>
+        assignment.assignmentId === assignmentId
+          ? { ...assignment, manualOverrideState: override }
+          : assignment,
+      );
+      applyManualAssignments(nextAssignments);
+      setManualMessage('Manual assignment updated.');
+      return;
+    }
 
     if (!hasBackendConfig() || dataMode === 'demo') {
       return;
@@ -749,6 +927,7 @@ export default function App() {
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onBack={() => setScreen('onboarding')}
           onConnect={handleCanvasConnect}
+          onStartManualMode={handleStartManualMode}
         />
       </SafeAreaView>
     );
@@ -771,7 +950,15 @@ export default function App() {
           calendarState={calendarState}
           calendarMessage={calendarMessage}
           calendarEvents={calendarEvents}
+          dataMode={dataMode}
+          manualAssignments={manualAssignments}
+          manualDraft={manualDraft}
+          manualMessage={manualMessage}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
+          onManualDraftChange={handleManualDraftChange}
+          onAddManualAssignment={handleAddManualAssignment}
+          onDeleteManualAssignment={handleDeleteManualAssignment}
+          onStartManualMode={handleStartManualMode}
           onNotificationsChange={(value) => {
             void handleNotificationsChange(value);
           }}
@@ -1158,6 +1345,7 @@ function ConnectCanvasScreen({
   onCalendarFeedUrlChange,
   onBack,
   onConnect,
+  onStartManualMode,
 }: {
   studentName: string;
   canvasDomain: string;
@@ -1168,6 +1356,7 @@ function ConnectCanvasScreen({
   onCalendarFeedUrlChange: (value: string) => void;
   onBack: () => void;
   onConnect: () => void;
+  onStartManualMode: () => void;
 }) {
   const isBusy = syncState === 'connecting' || syncState === 'syncing';
 
@@ -1222,6 +1411,15 @@ function ConnectCanvasScreen({
           </Text>
         </View>
 
+        <View style={styles.lowStressCard}>
+          <Text style={styles.lowStressTitle}>No feed yet?</Text>
+          <Text style={styles.lowStressBody}>
+            You can still use Study Planner right now by entering assignments manually.
+            That keeps the top 3, reminders, and calm dashboard available even when
+            Canvas access is blocked.
+          </Text>
+        </View>
+
         {syncMessage ? (
           <StatusBanner
             tone={
@@ -1247,6 +1445,10 @@ function ConnectCanvasScreen({
                 ? 'Syncing classes...'
                 : 'Connect Canvas calendar'}
           </Text>
+        </Pressable>
+
+        <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
+          <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -1306,7 +1508,9 @@ function HomeScreen({
                 ? calendarConnectionMode === 'direct'
                   ? 'Canvas calendar feed | direct device mode'
                   : 'Canvas calendar feed'
-                : 'Demo preview data'}
+                : dataMode === 'manual'
+                  ? 'Manual planner mode'
+                  : 'Demo preview data'}
           </Text>
         </View>
 
@@ -1536,7 +1740,9 @@ function TodayScreen({
                 ? calendarConnectionMode === 'direct'
                   ? 'Canvas calendar feed | direct device mode'
                   : 'Canvas calendar feed'
-                : 'Demo preview data'}
+                  : dataMode === 'manual'
+                    ? 'Manual planner mode'
+                    : 'Demo preview data'}
           </Text>
         </View>
 
@@ -1650,7 +1856,15 @@ function UpcomingAssignmentsScreen({
           />
           <MetricCard
             label="Source"
-            value={dataMode === 'calendar' ? 'Feed' : dataMode === 'live' ? 'Live' : 'Demo'}
+            value={
+              dataMode === 'calendar'
+                ? 'Feed'
+                : dataMode === 'live'
+                  ? 'Live'
+                  : dataMode === 'manual'
+                    ? 'Manual'
+                    : 'Demo'
+            }
             detail={
               dataMode === 'calendar' && calendarConnectionMode === 'direct'
                 ? 'device mode'
@@ -1748,7 +1962,15 @@ function SignalsScreen({
           />
           <MetricCard
             label="Source"
-            value={dataMode === 'calendar' ? 'Feed' : dataMode === 'live' ? 'Live' : 'Demo'}
+            value={
+              dataMode === 'calendar'
+                ? 'Feed'
+                : dataMode === 'live'
+                  ? 'Live'
+                  : dataMode === 'manual'
+                    ? 'Manual'
+                    : 'Demo'
+            }
             detail={
               dataMode === 'calendar' && calendarConnectionMode === 'direct'
                 ? 'device mode'
@@ -1876,7 +2098,15 @@ function SettingsScreen({
   calendarState,
   calendarMessage,
   calendarEvents,
+  dataMode,
+  manualAssignments,
+  manualDraft,
+  manualMessage,
   onCalendarFeedUrlChange,
+  onManualDraftChange,
+  onAddManualAssignment,
+  onDeleteManualAssignment,
+  onStartManualMode,
   onNotificationsChange,
   onOpenTutorial,
   onBack,
@@ -1893,7 +2123,18 @@ function SettingsScreen({
   calendarState: 'idle' | 'loading' | 'ready' | 'error';
   calendarMessage: string;
   calendarEvents: CalendarEvent[];
+  dataMode: DataMode;
+  manualAssignments: StudyPlannerAssignment[];
+  manualDraft: ManualAssignmentDraft;
+  manualMessage: string;
   onCalendarFeedUrlChange: (value: string) => void;
+  onManualDraftChange: <K extends keyof ManualAssignmentDraft>(
+    key: K,
+    value: ManualAssignmentDraft[K],
+  ) => void;
+  onAddManualAssignment: () => void;
+  onDeleteManualAssignment: (assignmentId: string) => void;
+  onStartManualMode: () => void;
   onNotificationsChange: (value: boolean) => void;
   onOpenTutorial: () => void;
   onBack: () => void;
@@ -1949,7 +2190,9 @@ function SettingsScreen({
         <View style={styles.settingRowStack}>
           <Text style={styles.settingTitle}>Canvas source</Text>
           <Text style={styles.settingDetail}>
-            {calendarFeedUrl
+            {dataMode === 'manual'
+              ? 'Manual planner mode is active'
+              : calendarFeedUrl
               ? calendarConnectionMode === 'direct'
                 ? 'Canvas calendar feed connected in direct device mode'
                 : 'Canvas calendar feed connected'
@@ -1993,6 +2236,82 @@ function SettingsScreen({
                 ? 'Calendar feed saved in Supabase. Connect or refresh to sync new items.'
                 : calendarMessage || 'No calendar feed loaded yet'}
           </Text>
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Manual planner fallback</Text>
+          <Text style={styles.settingDetail}>
+            Add assignments by hand when Canvas is blocked. The same recommendation
+            engine still powers your top 3 and reminders.
+          </Text>
+
+          <TextInput
+            value={manualDraft.courseName}
+            onChangeText={(value) => onManualDraftChange('courseName', value)}
+            placeholder="Class name"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+          />
+          <TextInput
+            value={manualDraft.title}
+            onChangeText={(value) => onManualDraftChange('title', value)}
+            placeholder="Assignment title"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+          />
+          <TextInput
+            value={manualDraft.dueAtInput}
+            onChangeText={(value) => onManualDraftChange('dueAtInput', value)}
+            placeholder="Due date like 2026-04-10 18:00"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+          />
+          <TextInput
+            value={manualDraft.pointsPossibleInput}
+            onChangeText={(value) => onManualDraftChange('pointsPossibleInput', value)}
+            placeholder="Points possible (optional)"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+            keyboardType="numeric"
+          />
+
+          <View style={styles.actionRow}>
+            <Pressable style={styles.primaryButtonInline} onPress={onAddManualAssignment}>
+              <Text style={styles.primaryButtonText}>Add manual assignment</Text>
+            </Pressable>
+            <Pressable style={styles.secondaryButtonWide} onPress={onStartManualMode}>
+              <Text style={styles.secondaryButtonText}>Use manual mode</Text>
+            </Pressable>
+          </View>
+
+          {manualMessage ? <Text style={styles.settingDetail}>{manualMessage}</Text> : null}
+
+          {manualAssignments.length > 0 ? (
+            <View style={styles.manualAssignmentList}>
+              {manualAssignments.map((assignment) => (
+                <View key={assignment.assignmentId} style={styles.manualAssignmentRow}>
+                  <View style={styles.settingCopy}>
+                    <Text style={styles.settingTitle}>{assignment.title}</Text>
+                    <Text style={styles.settingDetail}>
+                      {assignment.courseName} | {formatCalendarTime(assignment.dueAt)}
+                    </Text>
+                  </View>
+                  <Pressable
+                    style={styles.secondaryButtonTight}
+                    onPress={() => onDeleteManualAssignment(assignment.assignmentId)}
+                  >
+                    <Text style={styles.secondaryButtonText}>Delete</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.settingDetail}>
+              No manual assignments yet. Add one above to activate the fallback flow.
+            </Text>
+          )}
         </View>
       </View>
 
@@ -2412,6 +2731,38 @@ function normalizeDirectCalendarError(error: unknown) {
   }
 
   return `Direct calendar mode also failed: ${raw}`;
+}
+
+function parseManualDueAtInput(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return `${trimmed}T23:59:00`;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}$/.test(trimmed)) {
+    return trimmed.replace(/\s+/, 'T');
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toISOString();
+}
+
+function parseManualPoints(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function delay(ms: number) {
@@ -3283,5 +3634,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 20,
     fontWeight: '600',
+  },
+  manualAssignmentList: {
+    gap: 10,
+    marginTop: 4,
+  },
+  manualAssignmentRow: {
+    backgroundColor: '#F3ECE2',
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
   },
 });
