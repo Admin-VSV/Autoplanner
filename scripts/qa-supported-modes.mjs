@@ -1,3 +1,6 @@
+import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
 import { createStudyPlannerSnapshot } from "../studyplanner/service.ts";
 import {
   balancedStudentAssignments,
@@ -9,7 +12,7 @@ const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ||
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
   "sb_publishable_kNyfz_exUWfGR2EwR5Bw7w_H-Z6JjRe";
 const CALENDAR_FIXTURE_URL = process.env.QA_CALENDAR_FIXTURE_URL?.trim() ||
-  "https://raw.githubusercontent.com/Admin-VSV/studyplanner/codex/backend-integrations/qa-fixtures/canvas-calendar-sample.ics";
+  buildFixtureUrl();
 
 const NOW = new Date("2026-04-08T12:00:00.000Z");
 
@@ -307,4 +310,14 @@ function mapOverrideState(value) {
 
 function slugify(value) {
   return String(value || "calendar").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+function buildFixtureUrl() {
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+  const commitSha = execSync("git rev-parse HEAD", {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim();
+
+  return `https://raw.githubusercontent.com/Admin-VSV/studyplanner/${commitSha}/qa-fixtures/canvas-calendar-sample.ics`;
 }
