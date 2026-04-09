@@ -7,7 +7,7 @@ import {
   type ReminderCandidate,
   type ReminderContext,
   type StudyPlannerAssignment,
-} from "./recommendation-engine";
+} from "./recommendation-engine.ts";
 
 export interface StudyPlannerServiceResult {
   rankedAssignments: RankedAssignment[];
