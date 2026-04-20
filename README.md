@@ -73,6 +73,43 @@ Run the full repo test command:
 npm test
 ```
 
+## Social sign-in
+
+The auth screen now supports:
+
+- Apple
+- Google
+- Microsoft
+
+In Supabase, Microsoft uses the `Azure` provider name.
+
+To make these buttons work in a real project:
+
+1. Open Supabase Dashboard -> Authentication -> Providers.
+2. Enable and configure:
+   - Apple
+   - Google
+   - Azure
+3. Add your allowed redirect URLs in Supabase Auth configuration.
+
+Recommended redirect URLs for this app:
+
+- Native Expo app: `studypilot://auth/callback`
+- Local web: `http://localhost:8081`
+- Local web alt port: `http://localhost:8082`
+
+Provider notes:
+
+- Google: register your Supabase Auth callback URL in Google Cloud and add your local web origin during development.
+- Apple: Expo can use the OAuth flow, but Apple setup is stricter and Apple OAuth secrets need rotation on a regular schedule.
+- Microsoft: request the `email` scope and configure the provider in Supabase as `Azure`.
+
+Official provider setup docs:
+
+- [Supabase Google auth](https://supabase.com/docs/guides/auth/social-login/auth-google)
+- [Supabase Apple auth](https://supabase.com/docs/guides/auth/social-login/auth-apple)
+- [Supabase Azure auth](https://supabase.com/docs/guides/auth/social-login/auth-azure)
+
 ## Backend
 
 Backend foundation lives under `supabase/` and includes:

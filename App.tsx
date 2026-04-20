@@ -28,11 +28,13 @@ import {
   markAssignmentOverride,
   saveReminderPreferences,
   saveCalendarFeedAndSync,
+  signInWithSocialProvider,
   signInStudent,
   signOutStudent,
   signUpStudent,
   subscribeToStudentAuthChanges,
 } from './lib/backend';
+import type { SocialAuthProvider } from './lib/backend';
 import type { ReminderPreferences } from './lib/contracts';
 import {
   getDefaultCalendarFeedUrl,
@@ -111,6 +113,21 @@ const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
   ...assignment,
 }));
 
+const SOCIAL_PROVIDER_COPY: Record<SocialAuthProvider, { title: string; detail: string }> = {
+  apple: {
+    title: 'Continue with Apple',
+    detail: 'Best if you already use Apple across school and personal devices.',
+  },
+  google: {
+    title: 'Continue with Google',
+    detail: 'Fastest if your school life already sits in Google accounts.',
+  },
+  azure: {
+    title: 'Continue with Microsoft',
+    detail: 'Great for school districts using Microsoft 365 and Outlook accounts.',
+  },
+};
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
@@ -123,6 +140,7 @@ export default function App() {
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [authMessage, setAuthMessage] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [authBusyProvider, setAuthBusyProvider] = useState<SocialAuthProvider | null>(null);
   const [assignments, setAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [reminderHistory, setReminderHistory] = useState<typeof recentReminderHistory>([]);
@@ -452,6 +470,7 @@ export default function App() {
 
     try {
       setAuthBusy(true);
+      setAuthBusyProvider(null);
       setAuthMessage('');
 
       if (authMode === 'sign_up') {
@@ -485,6 +504,33 @@ export default function App() {
       );
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function handleSocialAuth(provider: SocialAuthProvider) {
+    try {
+      setAuthBusy(true);
+      setAuthBusyProvider(provider);
+      setAuthMessage('');
+
+      const session = await signInWithSocialProvider(provider);
+
+      if (session) {
+        setAuthSession(session);
+        setAuthState('signed_in');
+        setHasRestoredRemoteSource(false);
+        setScreen('onboarding');
+        setAuthMessage(`Welcome in. ${SOCIAL_PROVIDER_COPY[provider].title.replace('Continue with ', '')} sign-in worked.`);
+      }
+    } catch (error) {
+      setAuthMessage(
+        error instanceof Error
+          ? error.message
+          : `${SOCIAL_PROVIDER_COPY[provider].title.replace('Continue with ', '')} sign-in could not finish right now.`,
+      );
+    } finally {
+      setAuthBusy(false);
+      setAuthBusyProvider(null);
     }
   }
 
@@ -897,11 +943,13 @@ export default function App() {
           confirmPassword={authConfirmPassword}
           message={authMessage}
           isBusy={authBusy}
+          busyProvider={authBusyProvider}
           onEmailChange={setAuthEmail}
           onPasswordChange={setAuthPassword}
           onConfirmPasswordChange={setAuthConfirmPassword}
           onModeChange={setAuthMode}
           onSubmit={handleAuthSubmit}
+          onSocialAuth={handleSocialAuth}
         />
       </SafeAreaView>
     );
@@ -1186,11 +1234,13 @@ function AuthScreen({
   confirmPassword,
   message,
   isBusy,
+  busyProvider,
   onEmailChange,
   onPasswordChange,
   onConfirmPasswordChange,
   onModeChange,
   onSubmit,
+  onSocialAuth,
 }: {
   authMode: AuthMode;
   email: string;
@@ -1198,11 +1248,13 @@ function AuthScreen({
   confirmPassword: string;
   message: string;
   isBusy: boolean;
+  busyProvider: SocialAuthProvider | null;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onConfirmPasswordChange: (value: string) => void;
   onModeChange: (value: AuthMode) => void;
   onSubmit: () => void;
+  onSocialAuth: (provider: SocialAuthProvider) => void;
 }) {
   const isSignUp = authMode === 'sign_up';
 
@@ -1246,6 +1298,35 @@ function AuthScreen({
             </Text>
           </Pressable>
         </View>
+
+        <View style={styles.socialAuthGroup}>
+          {(Object.keys(SOCIAL_PROVIDER_COPY) as SocialAuthProvider[]).map((provider) => {
+            const providerCopy = SOCIAL_PROVIDER_COPY[provider];
+            const isProviderBusy = busyProvider === provider;
+
+            return (
+              <Pressable
+                key={provider}
+                style={[
+                  styles.socialAuthButton,
+                  provider === 'apple' && styles.socialAuthButtonApple,
+                  provider === 'google' && styles.socialAuthButtonGoogle,
+                  provider === 'azure' && styles.socialAuthButtonMicrosoft,
+                  isBusy && styles.primaryButtonDisabled,
+                ]}
+                onPress={() => onSocialAuth(provider)}
+                disabled={isBusy}
+              >
+                <Text style={styles.socialAuthButtonTitle}>
+                  {isProviderBusy ? `${providerCopy.title}...` : providerCopy.title}
+                </Text>
+                <Text style={styles.socialAuthButtonDetail}>{providerCopy.detail}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={styles.authDividerText}>Or keep using email and password</Text>
 
         <Text style={styles.inputLabel}>Email</Text>
         <TextInput
@@ -3065,6 +3146,46 @@ const styles = StyleSheet.create({
   },
   authModeButtonTextActive: {
     color: '#F9F3EA',
+  },
+  socialAuthGroup: {
+    marginTop: 18,
+    gap: 10,
+  },
+  socialAuthButton: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#DDCFBE',
+    backgroundColor: '#FFFDF8',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 4,
+  },
+  socialAuthButtonApple: {
+    backgroundColor: '#F4EEE5',
+  },
+  socialAuthButtonGoogle: {
+    backgroundColor: '#F9F1E7',
+  },
+  socialAuthButtonMicrosoft: {
+    backgroundColor: '#EEF2E8',
+  },
+  socialAuthButtonTitle: {
+    color: '#1F2A24',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  socialAuthButtonDetail: {
+    color: '#6B5C4E',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  authDividerText: {
+    marginTop: 16,
+    color: '#7C6A58',
+    fontSize: 12,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    fontWeight: '700',
   },
   modePill: {
     marginTop: 16,

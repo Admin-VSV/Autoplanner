@@ -36,6 +36,14 @@ type CalendarAssignmentRow = {
 let cachedClient: SupabaseClient | null = null;
 let authSubscriptionCleanup: (() => void) | null = null;
 
+export type SocialAuthProvider = 'apple' | 'google' | 'azure';
+
+const SOCIAL_PROVIDER_LABELS: Record<SocialAuthProvider, string> = {
+  apple: 'Apple',
+  google: 'Google',
+  azure: 'Microsoft',
+};
+
 export type BackendSnapshot = {
   assignments: StudyPlannerAssignment[];
   lastSyncAt: string | null;
@@ -81,6 +89,7 @@ export function getBackendClient() {
           autoRefreshToken: true,
           detectSessionInUrl: Platform.OS === 'web',
           storage: Platform.OS === 'web' ? undefined : AsyncStorage,
+          flowType: 'pkce',
         },
       },
     );
@@ -169,6 +178,69 @@ export async function signInStudent(email: string, password: string) {
   }
 
   return data.session;
+}
+
+export async function signInWithSocialProvider(
+  provider: SocialAuthProvider,
+): Promise<Session | null> {
+  const client = getBackendClient();
+  const providerLabel = SOCIAL_PROVIDER_LABELS[provider];
+  const redirectTo = getSocialAuthRedirectUrl();
+
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo,
+      scopes: provider === 'azure' ? 'email' : undefined,
+      queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
+      skipBrowserRedirect: true,
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (!data?.url) {
+    throw new Error(`${providerLabel} sign-in could not start right now.`);
+  }
+
+  if (Platform.OS === 'web') {
+    if (typeof window === 'undefined') {
+      throw new Error(`${providerLabel} sign-in could not open in this environment.`);
+    }
+
+    window.location.assign(data.url);
+    return null;
+  }
+
+  const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+
+  if (authResult.type !== 'success') {
+    throw new Error(`${providerLabel} sign-in was canceled before it completed.`);
+  }
+
+  const callbackUrl = new URL(authResult.url);
+  const code = callbackUrl.searchParams.get('code');
+  const oauthError =
+    callbackUrl.searchParams.get('error_description') ??
+    callbackUrl.searchParams.get('error');
+
+  if (oauthError) {
+    throw new Error(oauthError);
+  }
+
+  if (!code) {
+    throw new Error(`${providerLabel} sign-in returned without an auth code.`);
+  }
+
+  const exchange = await client.auth.exchangeCodeForSession(code);
+
+  if (exchange.error || !exchange.data.session) {
+    throw new Error(exchange.error?.message ?? `${providerLabel} sign-in could not finish.`);
+  }
+
+  return exchange.data.session;
 }
 
 export async function signOutStudent() {
@@ -397,6 +469,14 @@ export async function markCalendarAssignmentOverride(
   if (error) {
     throw new Error(error.message);
   }
+}
+
+function getSocialAuthRedirectUrl() {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}${window.location.pathname}`;
+  }
+
+  return 'studypilot://auth/callback';
 }
 
 function mapOverrideState(value: string | null): ManualOverrideState {
