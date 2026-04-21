@@ -128,6 +128,8 @@ const SOCIAL_PROVIDER_COPY: Record<SocialAuthProvider, { title: string; detail: 
   },
 };
 
+const ENABLED_SOCIAL_PROVIDERS: SocialAuthProvider[] = ['google', 'azure'];
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
@@ -1300,7 +1302,7 @@ function AuthScreen({
         </View>
 
         <View style={styles.socialAuthGroup}>
-          {(Object.keys(SOCIAL_PROVIDER_COPY) as SocialAuthProvider[]).map((provider) => {
+          {ENABLED_SOCIAL_PROVIDERS.map((provider) => {
             const providerCopy = SOCIAL_PROVIDER_COPY[provider];
             const isProviderBusy = busyProvider === provider;
 
