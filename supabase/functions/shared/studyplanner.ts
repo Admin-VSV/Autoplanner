@@ -17,6 +17,11 @@ type AssignmentRow = {
   missing: boolean | null;
 };
 
+type AssignmentMetadataRow = {
+  id: string;
+  html_url: string | null;
+};
+
 type ReminderDeliveryRow = {
   assignment_id: string;
   sent_at: string | null;
@@ -127,7 +132,24 @@ async function loadRecommendationAssignments(adminClient: any, userId: string) {
     throw error;
   }
 
-  return (data ?? []).map(mapAssignmentRow);
+  const rows = data ?? [];
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const { data: metadataRows, error: metadataError } = await adminClient
+    .from("assignments")
+    .select("id,html_url")
+    .in("id", rows.map((row) => row.id))
+    .returns<AssignmentMetadataRow[]>();
+
+  if (metadataError) {
+    throw metadataError;
+  }
+
+  const metadataById = new Map((metadataRows ?? []).map((row) => [row.id, row]));
+
+  return rows.map((row) => mapAssignmentRow(row, metadataById.get(row.id)));
 }
 
 async function loadReminderHistory(adminClient: any, userId: string): Promise<ReminderHistoryEntry[]> {
@@ -212,7 +234,10 @@ async function loadCanvasConnectionSummary(adminClient: any, userId: string) {
   return data;
 }
 
-function mapAssignmentRow(row: AssignmentRow): StudyPlannerAssignment {
+function mapAssignmentRow(
+  row: AssignmentRow,
+  metadata?: AssignmentMetadataRow,
+): StudyPlannerAssignment {
   return {
     assignmentId: row.id,
     courseId: row.course_id,
@@ -223,6 +248,9 @@ function mapAssignmentRow(row: AssignmentRow): StudyPlannerAssignment {
     submissionState: mapSubmissionState(row.canvas_submission_state),
     manualOverrideState: mapOverrideState(row.override_status),
     missing: row.missing ?? false,
+    sourceType: "canvas_api",
+    confidenceLevel: "high",
+    canvasUrl: metadata?.html_url ?? null,
   };
 }
 

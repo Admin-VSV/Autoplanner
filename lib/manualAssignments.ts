@@ -36,6 +36,12 @@ export async function loadManualAssignments(): Promise<StudyPlannerAssignment[]>
             ? item.manualOverrideState
             : null,
         missing: Boolean(item.missing),
+        sourceType: item.sourceType === 'paste_import' ? 'paste_import' : 'manual',
+        confidenceLevel:
+          item.confidenceLevel === 'high' || item.confidenceLevel === 'medium'
+            ? item.confidenceLevel
+            : 'low',
+        canvasUrl: typeof item.canvasUrl === 'string' ? item.canvasUrl : null,
       })) satisfies StudyPlannerAssignment[];
   } catch {
     return [];

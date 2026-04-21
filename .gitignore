@@ -13,6 +13,7 @@ apps/mobile/expo-start*.log
 apps/mobile/expo-web*.log
 tmp-web/
 .tmp-expo-debug/
+.tmp-expo-go/
 
 # Native
 .kotlin/

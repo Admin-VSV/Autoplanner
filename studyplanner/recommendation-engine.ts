@@ -11,6 +11,15 @@ export type ManualOverrideState =
   | "dismissed_today"
   | null;
 
+export type AssignmentSourceType =
+  | "canvas_api"
+  | "calendar_feed"
+  | "paste_import"
+  | "manual"
+  | "demo";
+
+export type AssignmentConfidenceLevel = "high" | "medium" | "low";
+
 export type AssignmentState =
   | "submitted"
   | "completed_manually"
@@ -49,6 +58,9 @@ export interface StudyPlannerAssignment {
   isLocked?: boolean;
   isArchivedCourse?: boolean;
   missing?: boolean;
+  sourceType?: AssignmentSourceType;
+  confidenceLevel?: AssignmentConfidenceLevel;
+  canvasUrl?: string | null;
 }
 
 export interface CourseHistory {

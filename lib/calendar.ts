@@ -5,6 +5,7 @@ export type CalendarEvent = {
   title: string;
   startsAt: string | null;
   description: string | null;
+  url: string | null;
 };
 
 export function getDefaultCalendarFeedUrl() {
@@ -90,8 +91,11 @@ function parseIcs(raw: string): CalendarEvent[] {
     .map((block) => {
       const title = readField(block, 'SUMMARY');
       const startsAt = readField(block, 'DTSTART');
-      const description = readField(block, 'DESCRIPTION');
-      const uid = readField(block, 'UID') ?? `${title ?? 'event'}-${startsAt ?? 'unknown'}`;
+      const endsAt = readField(block, 'DTEND');
+      const description = readField(block, 'DESCRIPTION') ?? readField(block, 'X-ALT-DESC');
+      const url = readField(block, 'URL') ?? extractFirstUrl(description);
+      const normalizedStart = normalizeIcsDate(startsAt) ?? normalizeIcsDate(endsAt);
+      const uid = readField(block, 'UID') ?? `${title ?? 'event'}-${normalizedStart ?? 'unknown'}`;
 
       if (!title) {
         return null;
@@ -100,8 +104,9 @@ function parseIcs(raw: string): CalendarEvent[] {
       return {
         id: uid,
         title,
-        startsAt: normalizeIcsDate(startsAt),
-        description,
+        startsAt: normalizedStart,
+        description: cleanCalendarText(description),
+        url,
       };
     })
     .filter((event): event is CalendarEvent => event !== null)
@@ -136,6 +141,21 @@ function decodeIcsText(value: string) {
     .replace(/\\\\/g, '\\');
 }
 
+function cleanCalendarText(value: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  return value
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function normalizeIcsDate(value: string | null) {
   if (!value) {
     return null;
@@ -151,6 +171,16 @@ function normalizeIcsDate(value: string | null) {
     return `${year}-${month}-${day}T${hour}:${minute}:${second}Z`;
   }
 
+  if (/^\d{8}T\d{6}$/.test(value)) {
+    const year = value.slice(0, 4);
+    const month = value.slice(4, 6);
+    const day = value.slice(6, 8);
+    const hour = value.slice(9, 11);
+    const minute = value.slice(11, 13);
+    const second = value.slice(13, 15);
+    return new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}`).toISOString();
+  }
+
   if (/^\d{8}$/.test(value)) {
     const year = value.slice(0, 4);
     const month = value.slice(4, 6);
@@ -159,4 +189,13 @@ function normalizeIcsDate(value: string | null) {
   }
 
   return value;
+}
+
+function extractFirstUrl(value: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const match = value.match(/https?:\/\/[^\s)]+/i);
+  return match?.[0] ?? null;
 }

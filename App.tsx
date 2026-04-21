@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -24,6 +25,7 @@ import {
   loadReminderPreferences,
   loadCalendarBackendSnapshot,
   loadBackendSnapshot,
+  refreshCanvasSync,
   markCalendarAssignmentOverride,
   markAssignmentOverride,
   saveReminderPreferences,
@@ -42,7 +44,13 @@ import {
   loadCalendarEvents,
   type CalendarEvent,
 } from './lib/calendar';
+import {
+  loadDirectCalendarWorkspace,
+  saveDirectCalendarWorkspace,
+  type DirectCalendarWorkspace,
+} from './lib/directCalendarWorkspace';
 import { loadManualAssignments, saveManualAssignments } from './lib/manualAssignments';
+import { importAssignmentsFromCanvasPaste } from './lib/pasteImport';
 import { createStudyPlannerSnapshot } from './studyplanner/service';
 import type {
   ManualOverrideState,
@@ -69,6 +77,9 @@ type UpcomingAssignment = {
   title: string;
   dueAt: string | null;
   assignmentState: StudyPlannerAssignment['submissionState'];
+  sourceType?: StudyPlannerAssignment['sourceType'];
+  confidenceLevel?: StudyPlannerAssignment['confidenceLevel'];
+  canvasUrl?: string | null;
 };
 type ManualAssignmentDraft = {
   courseName: string;
@@ -111,6 +122,9 @@ const SECTION_TABS: Array<{
 
 const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
   ...assignment,
+  sourceType: 'demo' as const,
+  confidenceLevel: 'low' as const,
+  canvasUrl: null,
 }));
 
 const SOCIAL_PROVIDER_COPY: Record<SocialAuthProvider, { title: string; detail: string }> = {
@@ -168,6 +182,9 @@ export default function App() {
   const [hasRestoredRemoteSource, setHasRestoredRemoteSource] = useState(false);
   const [manualAssignments, setManualAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [hasLoadedManualAssignments, setHasLoadedManualAssignments] = useState(false);
+  const [directCalendarWorkspace, setDirectCalendarWorkspace] =
+    useState<DirectCalendarWorkspace | null>(null);
+  const [hasLoadedDirectCalendarWorkspace, setHasLoadedDirectCalendarWorkspace] = useState(false);
   const [manualDraft, setManualDraft] = useState<ManualAssignmentDraft>({
     courseName: '',
     title: '',
@@ -175,6 +192,8 @@ export default function App() {
     pointsPossibleInput: '',
   });
   const [manualMessage, setManualMessage] = useState('');
+  const [pasteImportText, setPasteImportText] = useState('');
+  const [pasteImportMessage, setPasteImportMessage] = useState('');
   const displayStudentName = studentName.trim() || 'there';
 
   function resetStudentWorkspace() {
@@ -197,6 +216,7 @@ export default function App() {
     setCalendarConnectionMode('backend');
     setHasRestoredRemoteSource(false);
     setManualMessage('');
+    setPasteImportMessage('');
   }
 
   const snapshot = useMemo(() => {
@@ -260,6 +280,21 @@ export default function App() {
     }
   }
 
+  function applyDirectCalendarWorkspace(workspace: DirectCalendarWorkspace, activate = true) {
+    setDirectCalendarWorkspace(workspace);
+    setCalendarFeedUrl(workspace.feedUrl);
+
+    if (activate) {
+      setAssignments(workspace.assignments);
+      setCalendarEvents(assignmentsToCalendarEvents(workspace.assignments));
+      setLastSyncAt(workspace.lastSyncAt);
+      setDataMode('calendar');
+      setCalendarConnectionMode('direct');
+      setCalendarState('ready');
+      setCalendarMessage('');
+    }
+  }
+
   function resetManualDraft() {
     setManualDraft({
       courseName: '',
@@ -272,23 +307,34 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
-    async function restoreManualAssignments() {
-      const storedAssignments = await loadManualAssignments();
+    async function restoreLocalFallbackSources() {
+      const [storedAssignments, storedDirectCalendarWorkspace] = await Promise.all([
+        loadManualAssignments(),
+        loadDirectCalendarWorkspace(),
+      ]);
       if (!active) {
         return;
       }
 
       setManualAssignments(storedAssignments);
       setHasLoadedManualAssignments(true);
+      setDirectCalendarWorkspace(storedDirectCalendarWorkspace);
+      setHasLoadedDirectCalendarWorkspace(true);
 
       if (storedAssignments.length > 0 && !hasBackendConfig()) {
         setAssignments(storedAssignments);
         setDataMode('manual');
         setScreen('home');
+        return;
+      }
+
+      if (storedDirectCalendarWorkspace && !hasBackendConfig()) {
+        applyDirectCalendarWorkspace(storedDirectCalendarWorkspace);
+        setScreen('home');
       }
     }
 
-    void restoreManualAssignments();
+    void restoreLocalFallbackSources();
 
     return () => {
       active = false;
@@ -304,9 +350,19 @@ export default function App() {
   }, [hasLoadedManualAssignments, manualAssignments]);
 
   useEffect(() => {
+    if (!hasLoadedDirectCalendarWorkspace || !directCalendarWorkspace) {
+      return;
+    }
+
+    void saveDirectCalendarWorkspace(directCalendarWorkspace);
+  }, [directCalendarWorkspace, hasLoadedDirectCalendarWorkspace]);
+
+  useEffect(() => {
     if (!hasBackendConfig()) {
       setAuthState('demo');
-      setScreen(manualAssignments.length > 0 ? 'home' : 'onboarding');
+      setScreen(
+        manualAssignments.length > 0 || directCalendarWorkspace ? 'home' : 'onboarding',
+      );
       return;
     }
 
@@ -365,10 +421,16 @@ export default function App() {
       active = false;
       unsubscribe?.();
     };
-  }, [manualAssignments.length]);
+  }, [directCalendarWorkspace, manualAssignments.length]);
 
   useEffect(() => {
-    if (!hasBackendConfig() || authState !== 'signed_in' || hasRestoredRemoteSource || !hasLoadedManualAssignments) {
+    if (
+      !hasBackendConfig() ||
+      authState !== 'signed_in' ||
+      hasRestoredRemoteSource ||
+      !hasLoadedManualAssignments ||
+      !hasLoadedDirectCalendarWorkspace
+    ) {
       return;
     }
 
@@ -417,7 +479,15 @@ export default function App() {
             setCalendarState('ready');
             setCalendarMessage('');
             setScreen('home');
+            setHasRestoredRemoteSource(true);
+            return;
           }
+        }
+
+        if (directCalendarWorkspace) {
+          applyDirectCalendarWorkspace(directCalendarWorkspace);
+          setScreen('home');
+          return;
         }
 
         if (manualAssignments.length > 0) {
@@ -436,7 +506,14 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [authState, hasLoadedManualAssignments, hasRestoredRemoteSource, manualAssignments]);
+  }, [
+    authState,
+    directCalendarWorkspace,
+    hasLoadedDirectCalendarWorkspace,
+    hasLoadedManualAssignments,
+    hasRestoredRemoteSource,
+    manualAssignments,
+  ]);
 
   useEffect(() => {
     if (!hasBackendConfig()) {
@@ -592,6 +669,7 @@ export default function App() {
         ? 'Manual mode is ready. Add, update, or clear assignments below.'
         : 'Manual mode is ready. Add your first assignment below.',
     );
+    setPasteImportMessage('');
   }
 
   function handleManualDraftChange<K extends keyof ManualAssignmentDraft>(
@@ -632,12 +710,16 @@ export default function App() {
       submissionState: 'not_submitted',
       manualOverrideState: null,
       missing: false,
+      sourceType: 'manual',
+      confidenceLevel: 'low',
+      canvasUrl: null,
     };
 
     const nextAssignments = [nextAssignment, ...manualAssignments];
     applyManualAssignments(nextAssignments);
     resetManualDraft();
     setManualMessage(`${title} is now in your manual planner list.`);
+    setPasteImportMessage('');
     setScreen('home');
   }
 
@@ -657,26 +739,115 @@ export default function App() {
     }
   }
 
+  function handlePasteImport() {
+    const result = importAssignmentsFromCanvasPaste(pasteImportText);
+
+    if (result.assignments.length === 0) {
+      setPasteImportMessage(result.warnings[0] ?? 'Paste a Canvas assignment list first.');
+      return;
+    }
+
+    const existingAssignments = new Map(
+      manualAssignments.map((assignment) => [
+        `${assignment.courseName}::${assignment.title}::${assignment.dueAt ?? 'none'}`,
+        assignment,
+      ]),
+    );
+
+    for (const assignment of result.assignments) {
+      const key = `${assignment.courseName}::${assignment.title}::${assignment.dueAt ?? 'none'}`;
+      const existing = existingAssignments.get(key);
+
+      existingAssignments.set(
+        key,
+        existing
+          ? {
+              ...assignment,
+              manualOverrideState: existing.manualOverrideState ?? assignment.manualOverrideState,
+            }
+          : assignment,
+      );
+    }
+
+    const nextAssignments = Array.from(existingAssignments.values()).sort((left, right) => {
+      const leftTime = left.dueAt ? new Date(left.dueAt).getTime() : Number.POSITIVE_INFINITY;
+      const rightTime = right.dueAt ? new Date(right.dueAt).getTime() : Number.POSITIVE_INFINITY;
+
+      return leftTime - rightTime;
+    });
+
+    applyManualAssignments(nextAssignments);
+    setPasteImportText('');
+    setPasteImportMessage(
+      result.warnings[0] ??
+        `Imported ${result.assignments.length} assignment${result.assignments.length === 1 ? '' : 's'} from your Canvas paste.`,
+    );
+    setManualMessage('Pasted assignments are now part of your fallback planner.');
+    setScreen('home');
+  }
+
+  function mergeDirectCalendarAssignments(
+    incomingAssignments: StudyPlannerAssignment[],
+    existingAssignments: StudyPlannerAssignment[],
+  ) {
+    const existingByKey = new Map(
+      existingAssignments.map((assignment) => [
+        `${assignment.assignmentId}::${assignment.courseName}::${assignment.title}::${assignment.dueAt ?? 'none'}`,
+        assignment,
+      ]),
+    );
+
+    return incomingAssignments.map((assignment) => {
+      const key = `${assignment.assignmentId}::${assignment.courseName}::${assignment.title}::${assignment.dueAt ?? 'none'}`;
+      const existing = existingByKey.get(key);
+
+      if (!existing) {
+        return assignment;
+      }
+
+      return {
+        ...assignment,
+        manualOverrideState: existing.manualOverrideState ?? assignment.manualOverrideState,
+      };
+    });
+  }
+
   async function connectCalendarDirect(feedUrl: string, reason?: string) {
     setCalendarState('loading');
     setCalendarMessage('Loading your Canvas calendar directly...');
 
     const events = await loadCalendarEvents(feedUrl, 50);
-    const directAssignments = calendarEventsToAssignments(events);
+    const existingDirectAssignments =
+      directCalendarWorkspace?.feedUrl === feedUrl
+        ? directCalendarWorkspace.assignments
+        : dataMode === 'calendar' && calendarConnectionMode === 'direct' && calendarFeedUrl === feedUrl
+          ? assignments
+          : [];
+    const directAssignments = mergeDirectCalendarAssignments(
+      calendarEventsToAssignments(events),
+      existingDirectAssignments,
+    );
+    const nextLastSyncAt = new Date().toISOString();
+    const nextWorkspace = {
+      feedUrl,
+      assignments: directAssignments,
+      lastSyncAt: nextLastSyncAt,
+    } satisfies DirectCalendarWorkspace;
 
     setAssignments(directAssignments);
     setCalendarEvents(events);
-    setLastSyncAt(new Date().toISOString());
+    setLastSyncAt(nextLastSyncAt);
     setCalendarFeedUrl(feedUrl);
     setCalendarConnectionMode('direct');
     setCalendarState('ready');
     setCalendarMessage('');
     setDataMode('calendar');
+    setDirectCalendarWorkspace(nextWorkspace);
     setSyncState(reason ? 'partial' : 'idle');
     setSyncMessage(
       reason
-        ? `${reason} Study Planner switched to direct calendar mode on this device so you can keep testing.`
-        : '',
+        ? `${reason} Study Planner switched to direct calendar mode with local persistence so your confirmations keep sticking.`
+        : 'Direct calendar mode is ready. Your confirmations will now survive refreshes on this device.',
     );
     setScreen('home');
   }
@@ -845,6 +1016,7 @@ export default function App() {
         return;
       }
 
+      await refreshCanvasSync();
       const backendSnapshot = await loadBackendSnapshot();
       applyLiveBackendSnapshot(backendSnapshot);
       setSyncState('idle');
@@ -873,7 +1045,7 @@ export default function App() {
           : assignment,
       );
       applyManualAssignments(nextAssignments);
-      setManualMessage('Manual assignment updated.');
+      setManualMessage(buildOverrideSavedMessage(override, 'manual'));
       return;
     }
 
@@ -890,6 +1062,27 @@ export default function App() {
     }
 
     if (dataMode === 'calendar' && calendarConnectionMode === 'direct') {
+      const nextAssignments = assignments.map((assignment) =>
+        assignment.assignmentId === assignmentId
+          ? { ...assignment, manualOverrideState: override }
+          : assignment,
+      );
+      const nextWorkspace = calendarFeedUrl.trim()
+        ? {
+            feedUrl: calendarFeedUrl.trim(),
+            assignments: nextAssignments,
+            lastSyncAt,
+          }
+        : null;
+
+      if (nextWorkspace) {
+        setDirectCalendarWorkspace(nextWorkspace);
+      }
+
+      setSyncState('idle');
+      setSyncMessage(
+        `${buildOverrideSavedMessage(override, 'direct_calendar')} It will stay after the next direct refresh too.`,
+      );
       return;
     }
 
@@ -897,9 +1090,13 @@ export default function App() {
       try {
         if (dataMode === 'calendar') {
           await markCalendarAssignmentOverride(assignmentId, override);
+          setSyncState('idle');
+          setSyncMessage(buildOverrideSavedMessage(override, 'calendar'));
           return;
         }
         await markAssignmentOverride(assignmentId, override);
+        setSyncState('idle');
+        setSyncMessage(buildOverrideSavedMessage(override, 'live'));
       } catch (error) {
         setSyncState('error');
         setSyncMessage(
@@ -1016,10 +1213,14 @@ export default function App() {
           manualAssignments={manualAssignments}
           manualDraft={manualDraft}
           manualMessage={manualMessage}
+          pasteImportText={pasteImportText}
+          pasteImportMessage={pasteImportMessage}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onManualDraftChange={handleManualDraftChange}
           onAddManualAssignment={handleAddManualAssignment}
           onDeleteManualAssignment={handleDeleteManualAssignment}
+          onPasteImportTextChange={setPasteImportText}
+          onPasteImport={handlePasteImport}
           onStartManualMode={handleStartManualMode}
           onNotificationsChange={(value) => {
             void handleNotificationsChange(value);
@@ -1475,9 +1676,9 @@ function ConnectCanvasScreen({
         <Text style={styles.eyebrow}>CONNECT CANVAS</Text>
         <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s connect your Canvas calendar.</Text>
         <Text style={styles.heroBody}>
-          Paste your personal Canvas calendar feed URL and Study Planner will connect
-          it the best available way: hosted sync through Supabase when that is live,
-          or direct device mode when you just need to keep moving.
+          Study Planner uses the strongest Canvas lane your school allows: full Canvas
+          API when available, calendar feed for most students, and paste or manual
+          confirmation when Canvas leaves gaps.
         </Text>
 
         <Text style={styles.inputLabel}>Canvas calendar feed URL</Text>
@@ -1507,20 +1708,19 @@ function ConnectCanvasScreen({
         <View style={styles.lowStressCard}>
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
-            1. Paste your Canvas calendar feed URL. 2. Study Planner tries hosted sync
-            first, then falls back to direct device mode if needed. 3. You get a
-            calmer top-3 dashboard built from your real Canvas assignment dates. If
-            your school later allows API access, the Canvas domain field is ready
-            for that too.
+            1. Paste your Canvas calendar feed URL. 2. Study Planner uses the hosted
+            feed sync when it can, or direct device mode if that keeps you moving.
+            3. If your school later allows the full Canvas API, the domain field is
+            ready for a higher-confidence connection.
           </Text>
         </View>
 
         <View style={styles.lowStressCard}>
           <Text style={styles.lowStressTitle}>No feed yet?</Text>
           <Text style={styles.lowStressBody}>
-            You can still use Study Planner right now by entering assignments manually.
-            That keeps the top 3, reminders, and calm dashboard available even when
-            Canvas access is blocked.
+            You can still use Study Planner right now by pasting assignment text or
+            entering assignments manually. That keeps the top 3, reminders, and calm
+            dashboard available even when Canvas access is blocked.
           </Text>
         </View>
 
@@ -1606,16 +1806,13 @@ function HomeScreen({
 
         <View style={styles.modePill}>
           <Text style={styles.modePillText}>
-            {dataMode === 'live'
-              ? 'Live Canvas data'
-              : dataMode === 'calendar'
-                ? calendarConnectionMode === 'direct'
-                  ? 'Canvas calendar feed | direct device mode'
-                  : 'Canvas calendar feed'
-                : dataMode === 'manual'
-                  ? 'Manual planner mode'
-                  : 'Demo preview data'}
+            {describeModeSource(dataMode, calendarConnectionMode)}
           </Text>
+        </View>
+
+        <View style={styles.featurePillRow}>
+          <FeaturePill text={describeModeConfidence(dataMode, calendarConnectionMode)} />
+          <FeaturePill text={describeFreshness(snapshot.meta.syncFreshness)} />
         </View>
 
         <View style={styles.heroActions}>
@@ -1695,10 +1892,16 @@ function HomeScreen({
             ? `Best next move: ${strongestMove.title}`
             : snapshot.emptyState?.detail ?? 'You are in good shape right now.'}
         </Text>
+        {strongestMove ? (
+          <Text style={styles.settingDetail}>
+            {describeAssignmentSource(getAssignmentSourceType(strongestMove))} |{' '}
+            {describeConfidenceLevel(getAssignmentConfidenceLevel(strongestMove))}
+          </Text>
+        ) : null}
         <Text style={styles.settingDetail}>
           {nextUpcoming
-            ? `Next from Canvas: ${nextUpcoming.title}`
-            : 'Add or refresh your Canvas feed to keep the home view current.'}
+            ? `Next upcoming: ${nextUpcoming.title}`
+            : 'Add or refresh a Canvas or fallback source to keep the home view current.'}
         </Text>
       </View>
     </ScrollView>
@@ -1838,16 +2041,13 @@ function TodayScreen({
 
         <View style={styles.modePill}>
           <Text style={styles.modePillText}>
-            {dataMode === 'live'
-              ? 'Live Canvas data'
-              : dataMode === 'calendar'
-                ? calendarConnectionMode === 'direct'
-                  ? 'Canvas calendar feed | direct device mode'
-                  : 'Canvas calendar feed'
-                  : dataMode === 'manual'
-                    ? 'Manual planner mode'
-                    : 'Demo preview data'}
+            {describeModeSource(dataMode, calendarConnectionMode)}
           </Text>
+        </View>
+
+        <View style={styles.featurePillRow}>
+          <FeaturePill text={describeModeConfidence(dataMode, calendarConnectionMode)} />
+          <FeaturePill text={describeFreshness(snapshot.meta.syncFreshness)} />
         </View>
 
         <View style={styles.metricsRow}>
@@ -1904,6 +2104,9 @@ function TodayScreen({
           onClose={onCloseTask}
           onDone={() => onDone(selectedTask.assignmentId)}
           onSubmitted={() => onSubmitted(selectedTask.assignmentId)}
+          onOpenCanvas={() => {
+            void openCanvasLink(selectedTask.canvasUrl ?? null);
+          }}
         />
       ) : null}
     </ScrollView>
@@ -1981,6 +2184,11 @@ function UpcomingAssignmentsScreen({
             detail={nextCalendarEvent || nextAssignment ? nextUpcomingTime : 'no due date yet'}
           />
         </View>
+
+        <View style={styles.featurePillRow}>
+          <FeaturePill text={describeModeSource(dataMode, calendarConnectionMode)} />
+          <FeaturePill text={describeModeConfidence(dataMode, calendarConnectionMode)} />
+        </View>
       </View>
 
       <SectionTabs currentScreen="upcoming" onNavigate={onNavigate} />
@@ -1995,8 +2203,9 @@ function UpcomingAssignmentsScreen({
             <UpcomingItemCard
               key={event.id}
               title={event.title}
-              subtitle="From your Canvas calendar feed"
+              subtitle={`From your Canvas calendar feed | ${describeConfidenceLevel('medium')}`}
               dueText={formatCalendarTime(event.startsAt)}
+              linkUrl={event.url}
             />
           ))
         ) : upcomingAssignments.length > 0 ? (
@@ -2004,10 +2213,11 @@ function UpcomingAssignmentsScreen({
             <UpcomingItemCard
               key={assignment.assignmentId}
               title={assignment.title}
-              subtitle={`${assignment.courseName} | ${formatSubmissionState(
-                assignment.assignmentState,
-              )}`}
+              subtitle={`${assignment.courseName} | ${describeConfidenceLevel(
+                getAssignmentConfidenceLevel(assignment),
+              )} | ${formatSubmissionState(assignment.assignmentState)}`}
               dueText={formatCalendarTime(assignment.dueAt)}
+              linkUrl={assignment.canvasUrl ?? null}
             />
           ))
         ) : (
@@ -2081,6 +2291,11 @@ function SignalsScreen({
                 : 'current mode'
             }
           />
+        </View>
+
+        <View style={styles.featurePillRow}>
+          <FeaturePill text={describeModeSource(dataMode, calendarConnectionMode)} />
+          <FeaturePill text={describeModeConfidence(dataMode, calendarConnectionMode)} />
         </View>
       </View>
 
@@ -2164,6 +2379,11 @@ function RemindersScreen({
             detail="student choice"
           />
         </View>
+
+        <View style={styles.featurePillRow}>
+          <FeaturePill text={describeFreshness(snapshot.meta.syncFreshness)} />
+          <FeaturePill text="Reminders follow source confidence before they nudge you" />
+        </View>
       </View>
 
       <SectionTabs currentScreen="reminders" onNavigate={onNavigate} />
@@ -2206,10 +2426,14 @@ function SettingsScreen({
   manualAssignments,
   manualDraft,
   manualMessage,
+  pasteImportText,
+  pasteImportMessage,
   onCalendarFeedUrlChange,
   onManualDraftChange,
   onAddManualAssignment,
   onDeleteManualAssignment,
+  onPasteImportTextChange,
+  onPasteImport,
   onStartManualMode,
   onNotificationsChange,
   onOpenTutorial,
@@ -2231,6 +2455,8 @@ function SettingsScreen({
   manualAssignments: StudyPlannerAssignment[];
   manualDraft: ManualAssignmentDraft;
   manualMessage: string;
+  pasteImportText: string;
+  pasteImportMessage: string;
   onCalendarFeedUrlChange: (value: string) => void;
   onManualDraftChange: <K extends keyof ManualAssignmentDraft>(
     key: K,
@@ -2238,6 +2464,8 @@ function SettingsScreen({
   ) => void;
   onAddManualAssignment: () => void;
   onDeleteManualAssignment: (assignmentId: string) => void;
+  onPasteImportTextChange: (value: string) => void;
+  onPasteImport: () => void;
   onStartManualMode: () => void;
   onNotificationsChange: (value: boolean) => void;
   onOpenTutorial: () => void;
@@ -2302,6 +2530,9 @@ function SettingsScreen({
                 : 'Canvas calendar feed connected'
               : canvasDomain || 'No Canvas source connected'}
           </Text>
+          <Text style={styles.settingDetail}>
+            {describeModeConfidence(dataMode, calendarConnectionMode)}
+          </Text>
           {canvasDomain ? <Text style={styles.settingDetail}>{canvasDomain}</Text> : null}
         </View>
 
@@ -2340,6 +2571,35 @@ function SettingsScreen({
                 ? 'Calendar feed saved in Supabase. Connect or refresh to sync new items.'
                 : calendarMessage || 'No calendar feed loaded yet'}
           </Text>
+          <Text style={styles.settingDetail}>
+            Deep links stay available when the Canvas feed includes assignment URLs. Feed dates
+            are usually strong, but submission state still needs your confirmation.
+          </Text>
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Paste from Canvas</Text>
+          <Text style={styles.settingDetail}>
+            Paste assignment details from a Canvas page, to-do list, or copied assignment text.
+            Study Planner will turn that into low-confidence fallback assignments you can confirm.
+          </Text>
+          <TextInput
+            value={pasteImportText}
+            onChangeText={onPasteImportTextChange}
+            placeholder={'Paste Canvas assignment text here\\n\\nExample:\\nEssay draft [English]\\nDue Apr 24 at 11:59 PM\\n25 points'}
+            placeholderTextColor="#8C7A69"
+            style={[styles.input, styles.multilineInput]}
+            multiline
+            textAlignVertical="top"
+          />
+          <View style={styles.actionRow}>
+            <Pressable style={styles.primaryButtonInline} onPress={onPasteImport}>
+              <Text style={styles.primaryButtonText}>Import pasted assignments</Text>
+            </Pressable>
+          </View>
+          {pasteImportMessage ? <Text style={styles.settingDetail}>{pasteImportMessage}</Text> : null}
         </View>
 
         <View style={styles.settingDivider} />
@@ -2348,7 +2608,7 @@ function SettingsScreen({
           <Text style={styles.settingTitle}>Manual planner fallback</Text>
           <Text style={styles.settingDetail}>
             Add assignments by hand when Canvas is blocked. The same recommendation
-            engine still powers your top 3 and reminders.
+            engine still powers your top 3 and reminders, but these stay clearly low-confidence.
           </Text>
 
           <TextInput
@@ -2395,13 +2655,17 @@ function SettingsScreen({
           {manualAssignments.length > 0 ? (
             <View style={styles.manualAssignmentList}>
               {manualAssignments.map((assignment) => (
-                <View key={assignment.assignmentId} style={styles.manualAssignmentRow}>
-                  <View style={styles.settingCopy}>
-                    <Text style={styles.settingTitle}>{assignment.title}</Text>
-                    <Text style={styles.settingDetail}>
-                      {assignment.courseName} | {formatCalendarTime(assignment.dueAt)}
-                    </Text>
-                  </View>
+                  <View key={assignment.assignmentId} style={styles.manualAssignmentRow}>
+                    <View style={styles.settingCopy}>
+                      <Text style={styles.settingTitle}>{assignment.title}</Text>
+                      <Text style={styles.settingDetail}>
+                        {assignment.courseName} | {formatCalendarTime(assignment.dueAt)}
+                      </Text>
+                      <Text style={styles.settingDetail}>
+                        {describeAssignmentSource(getAssignmentSourceType(assignment))} |{' '}
+                        {describeConfidenceLevel(getAssignmentConfidenceLevel(assignment))}
+                      </Text>
+                    </View>
                   <Pressable
                     style={styles.secondaryButtonTight}
                     onPress={() => onDeleteManualAssignment(assignment.assignmentId)}
@@ -2553,16 +2817,28 @@ function UpcomingItemCard({
   title,
   subtitle,
   dueText,
+  linkUrl,
 }: {
   title: string;
   subtitle: string;
   dueText: string;
+  linkUrl?: string | null;
 }) {
   return (
     <View style={styles.upcomingItemCard}>
       <Text style={styles.upcomingItemTitle}>{title}</Text>
       <Text style={styles.upcomingItemSubtitle}>{subtitle}</Text>
       <Text style={styles.upcomingItemTime}>{dueText}</Text>
+      {linkUrl ? (
+        <Pressable
+          style={styles.inlineTextButton}
+          onPress={() => {
+            void openCanvasLink(linkUrl);
+          }}
+        >
+          <Text style={styles.inlineTextButtonText}>Open in Canvas</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -2586,6 +2862,14 @@ function FeaturePill({ text }: { text: string }) {
   return (
     <View style={styles.featurePill}>
       <Text style={styles.featurePillText}>{text}</Text>
+    </View>
+  );
+}
+
+function ContextPill({ text }: { text: string }) {
+  return (
+    <View style={styles.contextPill}>
+      <Text style={styles.contextPillText}>{text}</Text>
     </View>
   );
 }
@@ -2665,6 +2949,10 @@ function TaskCard({
   onDone: () => void;
   onSubmitted: () => void;
 }) {
+  const confidenceLabel = describeConfidenceLevel(getAssignmentConfidenceLevel(task));
+  const sourceLabel = describeAssignmentSource(getAssignmentSourceType(task));
+  const confirmationCopy = buildTaskConfirmationCopy(task);
+
   return (
     <Pressable style={styles.taskCard} onPress={onPress}>
       <View style={[styles.taskNumber, toneForBucket(task.bucket).number]}>
@@ -2677,19 +2965,25 @@ function TaskCard({
         <Text style={styles.taskMeta}>
           {task.courseName} | {formatBucket(task.bucket)}
         </Text>
+        <View style={styles.taskBadgeRow}>
+          <ContextPill text={confidenceLabel} />
+          <ContextPill text={sourceLabel} />
+        </View>
         <Text style={styles.taskTitle}>{task.title}</Text>
         <Text style={styles.taskReason}>{task.explanation}</Text>
-        <Text style={styles.taskSubReason}>{formatAssignmentState(task.assignmentState)}</Text>
+        <Text style={styles.taskSubReason}>
+          {formatAssignmentState(task.assignmentState)} | {confirmationCopy}
+        </Text>
 
         <View style={styles.taskButtons}>
           <Pressable style={styles.mutedButton} onPress={onDone}>
-            <Text style={styles.mutedButtonText}>Mark done</Text>
+            <Text style={styles.mutedButtonText}>{getPrimaryOverrideLabel(task)}</Text>
           </Pressable>
           <Pressable
             style={[styles.mutedButton, styles.mutedButtonAlt]}
             onPress={onSubmitted}
           >
-            <Text style={styles.mutedButtonText}>Already submitted</Text>
+            <Text style={styles.mutedButtonText}>{getSecondaryOverrideLabel(task)}</Text>
           </Pressable>
         </View>
       </View>
@@ -2702,11 +2996,13 @@ function TaskDetailCard({
   onClose,
   onDone,
   onSubmitted,
+  onOpenCanvas,
 }: {
   task: RankedAssignment;
   onClose: () => void;
   onDone: () => void;
   onSubmitted: () => void;
+  onOpenCanvas: () => void;
 }) {
   return (
     <View style={styles.detailCard}>
@@ -2725,14 +3021,24 @@ function TaskDetailCard({
         Course: {task.courseName} | Bucket: {formatBucket(task.bucket)} | State:{' '}
         {formatAssignmentState(task.assignmentState)}
       </Text>
+      <Text style={styles.detailSubBody}>
+        Source: {describeAssignmentSource(getAssignmentSourceType(task))} |{' '}
+        {describeConfidenceLevel(getAssignmentConfidenceLevel(task))}
+      </Text>
+      <Text style={styles.detailSubBody}>{buildTaskConfirmationCopy(task)}</Text>
 
       <View style={styles.taskButtons}>
         <Pressable style={styles.primaryButtonTight} onPress={onDone}>
-          <Text style={styles.primaryButtonText}>Mark done</Text>
+          <Text style={styles.primaryButtonText}>{getPrimaryOverrideLabel(task)}</Text>
         </Pressable>
         <Pressable style={styles.secondaryButtonTight} onPress={onSubmitted}>
-          <Text style={styles.secondaryButtonText}>Already submitted</Text>
+          <Text style={styles.secondaryButtonText}>{getSecondaryOverrideLabel(task)}</Text>
         </Pressable>
+        {task.canvasUrl ? (
+          <Pressable style={styles.secondaryButtonTight} onPress={onOpenCanvas}>
+            <Text style={styles.secondaryButtonText}>Open in Canvas</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -2744,6 +3050,7 @@ function assignmentsToCalendarEvents(assignments: StudyPlannerAssignment[]): Cal
     title: `${assignment.title} [${assignment.courseName}]`,
     startsAt: assignment.dueAt,
     description: null,
+    url: assignment.canvasUrl ?? null,
   }));
 }
 
@@ -2761,6 +3068,9 @@ function calendarEventsToAssignments(events: CalendarEvent[]): StudyPlannerAssig
       submissionState: 'not_submitted',
       manualOverrideState: null,
       missing: false,
+      sourceType: 'calendar_feed',
+      confidenceLevel: 'medium',
+      canvasUrl: event.url,
     };
   });
 }
@@ -2785,6 +3095,9 @@ function buildUpcomingAssignments(
       title: assignment.title,
       dueAt: assignment.dueAt,
       assignmentState: assignment.submissionState,
+      sourceType: assignment.sourceType,
+      confidenceLevel: assignment.confidenceLevel,
+      canvasUrl: assignment.canvasUrl ?? null,
     }));
 }
 
@@ -2873,6 +3186,14 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function openCanvasLink(url: string | null) {
+  if (!url) {
+    return;
+  }
+
+  await Linking.openURL(url);
+}
+
 function formatBucket(bucket: RankedAssignment['bucket']) {
   return bucket.replace(/_/g, ' ');
 }
@@ -2883,6 +3204,164 @@ function formatAssignmentState(state: RankedAssignment['assignmentState']) {
 
 function formatSubmissionState(state: StudyPlannerAssignment['submissionState']) {
   return state.replace(/_/g, ' ');
+}
+
+function getAssignmentSourceType(task: Pick<StudyPlannerAssignment, 'sourceType'>) {
+  return task.sourceType ?? 'manual';
+}
+
+function getAssignmentConfidenceLevel(task: Pick<StudyPlannerAssignment, 'confidenceLevel' | 'sourceType'>) {
+  if (task.confidenceLevel) {
+    return task.confidenceLevel;
+  }
+
+  return getAssignmentSourceType(task) === 'canvas_api'
+    ? 'high'
+    : getAssignmentSourceType(task) === 'calendar_feed'
+      ? 'medium'
+      : 'low';
+}
+
+function describeAssignmentSource(sourceType: StudyPlannerAssignment['sourceType']) {
+  switch (sourceType) {
+    case 'canvas_api':
+      return 'Full Canvas sync';
+    case 'calendar_feed':
+      return 'Canvas calendar feed';
+    case 'paste_import':
+      return 'Canvas paste import';
+    case 'demo':
+      return 'Demo preview';
+    case 'manual':
+    default:
+      return 'Manual planner';
+  }
+}
+
+function describeConfidenceLevel(level: StudyPlannerAssignment['confidenceLevel']) {
+  switch (level) {
+    case 'high':
+      return 'High confidence';
+    case 'medium':
+      return 'Medium confidence';
+    case 'low':
+    default:
+      return 'Low confidence';
+  }
+}
+
+function describeModeSource(dataMode: DataMode, calendarConnectionMode: CalendarConnectionMode) {
+  if (dataMode === 'live') {
+    return 'Full Canvas sync';
+  }
+
+  if (dataMode === 'calendar') {
+    return calendarConnectionMode === 'direct'
+      ? 'Canvas calendar feed | direct device mode'
+      : 'Canvas calendar feed';
+  }
+
+  if (dataMode === 'manual') {
+    return 'Manual planner fallback';
+  }
+
+  return 'Demo preview';
+}
+
+function describeModeConfidence(dataMode: DataMode, calendarConnectionMode: CalendarConnectionMode) {
+  if (dataMode === 'live') {
+    return 'High confidence when sync is fresh';
+  }
+
+  if (dataMode === 'calendar') {
+    return calendarConnectionMode === 'direct'
+      ? 'Medium confidence | confirm submission state yourself'
+      : 'Medium confidence | due dates are strongest';
+  }
+
+  if (dataMode === 'manual') {
+    return 'Low confidence | built from your own entries';
+  }
+
+  return 'Low confidence | demo data only';
+}
+
+function shouldPromptForConfirmation(
+  task: Pick<StudyPlannerAssignment, 'sourceType' | 'manualOverrideState' | 'submissionState'>,
+) {
+  if (task.manualOverrideState === 'done' || task.manualOverrideState === 'already_submitted') {
+    return false;
+  }
+
+  if (task.submissionState === 'submitted' || task.submissionState === 'graded') {
+    return false;
+  }
+
+  return getAssignmentSourceType(task) !== 'canvas_api';
+}
+
+function buildTaskConfirmationCopy(
+  task: Pick<
+    RankedAssignment,
+    'sourceType' | 'confidenceLevel' | 'manualOverrideState' | 'submissionState'
+  >,
+) {
+  if (task.manualOverrideState === 'done') {
+    return 'Confirmed by you as done.';
+  }
+
+  if (task.manualOverrideState === 'already_submitted') {
+    return 'Confirmed by you as already submitted.';
+  }
+
+  if (getAssignmentSourceType(task) === 'canvas_api') {
+    return 'Submission state is coming from the full Canvas sync.';
+  }
+
+  if (getAssignmentSourceType(task) === 'calendar_feed') {
+    return 'Due dates are strong here, but submission status still needs your confirmation.';
+  }
+
+  if (getAssignmentSourceType(task) === 'paste_import') {
+    return 'Imported from pasted Canvas text. Double-check details before trusting it fully.';
+  }
+
+  if (getAssignmentSourceType(task) === 'demo') {
+    return 'This is demo data for learning the flow, not a real school sync.';
+  }
+
+  return 'You entered this manually, so your confirmation is the source of truth.';
+}
+
+function buildOverrideSavedMessage(
+  override: ManualOverrideState,
+  mode: 'manual' | 'live' | 'calendar' | 'direct_calendar',
+) {
+  const action = override === 'already_submitted'
+    ? 'Marked as already submitted'
+    : 'Marked as done';
+
+  if (mode === 'live') {
+    return `${action}. Canvas-backed tasks will stay hidden on your next refresh too.`;
+  }
+
+  if (mode === 'calendar') {
+    return `${action}. Your calendar-feed confirmation is saved in Study Planner.`;
+  }
+
+  if (mode === 'direct_calendar') {
+    return `${action}. Direct calendar mode saved that confirmation on this device.`;
+  }
+
+  return `${action}. Your manual planner now reflects that confirmation.`;
+}
+
+function getPrimaryOverrideLabel(task: RankedAssignment) {
+  return shouldPromptForConfirmation(task) ? 'Confirm done' : 'Mark done';
+}
+
+function getSecondaryOverrideLabel(task: RankedAssignment) {
+  return shouldPromptForConfirmation(task) ? 'Confirm submitted' : 'Already submitted';
 }
 
 function toneForBucket(bucket: RankedAssignment['bucket']) {
@@ -3133,6 +3612,20 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '600',
   },
+  contextPill: {
+    backgroundColor: '#F3ECE2',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  contextPillText: {
+    color: '#5E5145',
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   authModeRow: {
     marginTop: 18,
     flexDirection: 'row',
@@ -3236,6 +3729,9 @@ const styles = StyleSheet.create({
     color: '#1F2A24',
     fontSize: 15,
   },
+  multilineInput: {
+    minHeight: 140,
+  },
   lowStressCard: {
     marginTop: 18,
     backgroundColor: '#F3ECE2',
@@ -3279,6 +3775,12 @@ const styles = StyleSheet.create({
     color: '#2F5A4C',
     fontSize: 14,
     fontWeight: '700',
+  },
+  featurePillRow: {
+    marginTop: 14,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
   },
   actionRow: {
     flexDirection: 'row',
@@ -3513,6 +4015,12 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 5,
   },
+  taskBadgeRow: {
+    marginTop: 2,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   taskMeta: {
     color: '#6F6152',
     fontSize: 12,
@@ -3550,6 +4058,9 @@ const styles = StyleSheet.create({
   },
   mutedButtonAlt: {
     backgroundColor: '#F2EAE0',
+  },
+  mutedButtonCanvas: {
+    backgroundColor: '#E5EDF6',
   },
   mutedButtonText: {
     color: '#30453B',

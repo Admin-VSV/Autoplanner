@@ -39,8 +39,8 @@ async function run() {
         calendarQa,
         demoQa,
         manualQa,
-        note:
-          "Manual entry recommendation behavior is verified here through the shared service. The current root app still needs a dedicated manual-entry UI path if manual mode is part of V1.",
+  note:
+    "Manual entry, paste import, and calendar-feed fallback behavior are verified here through the shared recommendation service and the current root app UX.",
       },
       null,
       2,

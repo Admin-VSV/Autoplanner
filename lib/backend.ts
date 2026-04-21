@@ -31,6 +31,8 @@ type CalendarAssignmentRow = {
   due_at: string | null;
   computed_importance_score: number | null;
   override_status: string | null;
+  html_url: string | null;
+  description: string | null;
 };
 
 let cachedClient: SupabaseClient | null = null;
@@ -303,21 +305,7 @@ export async function connectCanvasAndSync(canvasDomain: string) {
     throw new Error('Canvas authorization did not complete.');
   }
 
-  const syncResponse = await fetch(
-    `${getSupabaseUrl()}/functions/v1/canvas-sync`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-      },
-    },
-  );
-
-  if (!syncResponse.ok) {
-    throw new Error(await readError(syncResponse));
-  }
-
-  return syncResponse.json();
+  return refreshCanvasSyncWithToken(session.access_token);
 }
 
 export async function loadBackendSnapshot(): Promise<BackendSnapshot> {
@@ -437,7 +425,7 @@ export async function loadCalendarBackendSnapshot(): Promise<CalendarBackendSnap
 
   const { data: assignments, error: assignmentsError } = await client
     .from('calendar_assignments')
-    .select('id,course_name,title,due_at,computed_importance_score,override_status')
+    .select('id,course_name,title,due_at,computed_importance_score,override_status,html_url,description')
     .eq('user_id', session.user.id)
     .order('computed_importance_score', { ascending: false })
     .order('due_at', { ascending: true, nullsFirst: false })
@@ -469,6 +457,11 @@ export async function markCalendarAssignmentOverride(
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function refreshCanvasSync() {
+  const session = await requireStudentSession();
+  return refreshCanvasSyncWithToken(session.access_token);
 }
 
 function getSocialAuthRedirectUrl() {
@@ -514,7 +507,19 @@ function mapCalendarAssignmentToAssignment(row: CalendarAssignmentRow): StudyPla
     submissionState: 'not_submitted',
     manualOverrideState: mapOverrideState(row.override_status),
     missing: false,
+    sourceType: 'calendar_feed',
+    confidenceLevel: 'medium',
+    canvasUrl: row.html_url ?? extractFirstUrl(row.description),
   };
+}
+
+function extractFirstUrl(value: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const match = value.match(/https?:\/\/[^\s)]+/i);
+  return match?.[0] ?? null;
 }
 
 function slugify(value: string) {
@@ -528,4 +533,22 @@ async function readError(response: Response) {
   } catch {
     return await response.text();
   }
+}
+
+async function refreshCanvasSyncWithToken(accessToken: string) {
+  const syncResponse = await fetch(
+    `${getSupabaseUrl()}/functions/v1/canvas-sync`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+
+  if (!syncResponse.ok) {
+    throw new Error(await readError(syncResponse));
+  }
+
+  return syncResponse.json();
 }
