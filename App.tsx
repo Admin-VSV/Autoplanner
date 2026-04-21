@@ -133,7 +133,7 @@ const ENABLED_SOCIAL_PROVIDERS: SocialAuthProvider[] = ['google', 'azure'];
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
-  const [studentName, setStudentName] = useState('Vikram');
+  const [studentName, setStudentName] = useState('');
   const [authState, setAuthState] = useState<AuthState>(hasBackendConfig() ? 'checking' : 'demo');
   const [authMode, setAuthMode] = useState<AuthMode>('sign_up');
   const [authSession, setAuthSession] = useState<Session | null>(null);
@@ -175,6 +175,7 @@ export default function App() {
     pointsPossibleInput: '',
   });
   const [manualMessage, setManualMessage] = useState('');
+  const displayStudentName = studentName.trim() || 'there';
 
   function resetStudentWorkspace() {
     setAssignments([]);
@@ -979,7 +980,7 @@ export default function App() {
         <View style={styles.backgroundOrbTop} />
         <View style={styles.backgroundOrbBottom} />
         <ConnectCanvasScreen
-          studentName={studentName}
+          studentName={displayStudentName}
           canvasDomain={canvasDomain}
           calendarFeedUrl={calendarFeedUrl}
           syncState={syncState}
@@ -1039,7 +1040,7 @@ export default function App() {
         <View style={styles.backgroundOrbTop} />
         <View style={styles.backgroundOrbBottom} />
         <HomeScreen
-          studentName={studentName}
+          studentName={displayStudentName}
           snapshot={snapshot}
           dataMode={dataMode}
           calendarConnectionMode={calendarConnectionMode}
@@ -1078,7 +1079,7 @@ export default function App() {
         <View style={styles.backgroundOrbTop} />
         <View style={styles.backgroundOrbBottom} />
         <TodayScreen
-          studentName={studentName}
+          studentName={displayStudentName}
           snapshot={snapshot}
           syncState={syncState}
           syncMessage={syncMessage}
@@ -1164,7 +1165,7 @@ export default function App() {
       <View style={styles.backgroundOrbTop} />
       <View style={styles.backgroundOrbBottom} />
       <HomeScreen
-        studentName={studentName}
+        studentName={displayStudentName}
         snapshot={snapshot}
         dataMode={dataMode}
         calendarConnectionMode={calendarConnectionMode}
@@ -1191,6 +1192,8 @@ function OnboardingScreen({
   onStudentNameChange: (value: string) => void;
   onContinue: () => void;
 }) {
+  const isNameReady = studentName.trim().length > 0;
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -1216,12 +1219,19 @@ function OnboardingScreen({
         <TextInput
           value={studentName}
           onChangeText={onStudentNameChange}
-          placeholder="Enter your first name"
+          placeholder="Name"
           placeholderTextColor="#8C7A69"
           style={styles.input}
         />
+        {!isNameReady ? (
+          <Text style={styles.inputRequirementText}>Enter your name to continue.</Text>
+        ) : null}
 
-        <Pressable style={styles.primaryButton} onPress={onContinue}>
+        <Pressable
+          style={[styles.primaryButton, !isNameReady && styles.primaryButtonDisabled]}
+          onPress={onContinue}
+          disabled={!isNameReady}
+        >
           <Text style={styles.primaryButtonText}>Continue to Canvas setup</Text>
         </Pressable>
       </View>
@@ -3207,6 +3217,13 @@ const styles = StyleSheet.create({
     color: '#6B5A4A',
     fontSize: 13,
     fontWeight: '700',
+  },
+  inputRequirementText: {
+    marginTop: 10,
+    color: '#8A5B22',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   input: {
     marginTop: 8,
