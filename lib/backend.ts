@@ -1,6 +1,11 @@
 import * as WebBrowser from 'expo-web-browser';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  createClient,
+  type AuthChangeEvent,
+  type Session,
+  type SupabaseClient,
+} from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
 import type {
@@ -254,20 +259,22 @@ export async function signOutStudent() {
   }
 }
 
-export function subscribeToStudentAuthChanges(onChange: (session: Session | null) => void) {
+export function subscribeToStudentAuthChanges(
+  onChange: (event: AuthChangeEvent, session: Session | null) => void,
+) {
   const client = getBackendClient();
 
   authSubscriptionCleanup?.();
 
   const {
     data: { subscription },
-  } = client.auth.onAuthStateChange((_event, session) => {
+  } = client.auth.onAuthStateChange((event, session) => {
     if (session?.user?.is_anonymous) {
-      void client.auth.signOut().then(() => onChange(null));
+      void client.auth.signOut().then(() => onChange('SIGNED_OUT', null));
       return;
     }
 
-    onChange(session);
+    onChange(event, session);
   });
 
   authSubscriptionCleanup = () => {
@@ -276,6 +283,48 @@ export function subscribeToStudentAuthChanges(onChange: (session: Session | null
   };
 
   return authSubscriptionCleanup;
+}
+
+export async function sendPasswordResetEmail(email: string) {
+  const client = getBackendClient();
+  const redirectTo = getPasswordResetRedirectUrl();
+  const { error } = await client.auth.resetPasswordForEmail(email.trim(), redirectTo
+    ? { redirectTo }
+    : undefined);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateStudentPassword(nextPassword: string) {
+  const client = getBackendClient();
+  const { error } = await client.auth.updateUser({
+    password: nextPassword,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export function hasPasswordRecoveryLink() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return false;
+  }
+
+  const search = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+
+  return search.get('type') === 'recovery' || hash.get('type') === 'recovery';
+}
+
+export function clearAuthRedirectState() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return;
+  }
+
+  window.history.replaceState({}, document.title, window.location.pathname);
 }
 
 export async function connectCanvasAndSync(canvasDomain: string) {
@@ -551,4 +600,18 @@ async function refreshCanvasSyncWithToken(accessToken: string) {
   }
 
   return syncResponse.json();
+}
+
+function getPasswordResetRedirectUrl() {
+  const configuredRedirect = process.env.EXPO_PUBLIC_PASSWORD_RESET_REDIRECT_URL?.trim();
+
+  if (configuredRedirect) {
+    return configuredRedirect;
+  }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return window.location.origin;
+  }
+
+  return undefined;
 }

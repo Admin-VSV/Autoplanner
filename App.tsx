@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Pressable,
   SafeAreaView,
@@ -19,9 +20,11 @@ import {
   recentReminderHistory,
 } from './studyplanner/fixtures';
 import {
+  clearAuthRedirectState,
   connectCanvasAndSync,
   getStudentSession,
   hasBackendConfig,
+  hasPasswordRecoveryLink,
   loadReminderPreferences,
   loadCalendarBackendSnapshot,
   loadBackendSnapshot,
@@ -30,11 +33,13 @@ import {
   markAssignmentOverride,
   saveReminderPreferences,
   saveCalendarFeedAndSync,
+  sendPasswordResetEmail,
   signInWithSocialProvider,
   signInStudent,
   signOutStudent,
   signUpStudent,
   subscribeToStudentAuthChanges,
+  updateStudentPassword,
 } from './lib/backend';
 import type { SocialAuthProvider } from './lib/backend';
 import type { ReminderPreferences } from './lib/contracts';
@@ -59,7 +64,14 @@ import type {
 } from './studyplanner/recommendation-engine';
 
 type PlannerScreen = 'home' | 'today' | 'upcoming' | 'signals' | 'reminders';
-type Screen = 'auth' | 'onboarding' | 'connect' | PlannerScreen | 'tutorial' | 'settings';
+type Screen =
+  | 'auth'
+  | 'onboarding'
+  | 'connect'
+  | PlannerScreen
+  | 'tutorial'
+  | 'settings'
+  | 'password_reset';
 type SyncState = 'idle' | 'connecting' | 'syncing' | 'partial' | 'error';
 type DataMode = 'demo' | 'calendar' | 'live' | 'manual';
 type AuthMode = 'sign_in' | 'sign_up';
@@ -144,6 +156,27 @@ const SOCIAL_PROVIDER_COPY: Record<SocialAuthProvider, { title: string; detail: 
 
 const ENABLED_SOCIAL_PROVIDERS: SocialAuthProvider[] = ['google', 'azure'];
 
+const CANVAS_LINK_TUTORIAL_STEPS = [
+  {
+    label: 'Open Calendar in Canvas',
+    detail:
+      'Sign in to Canvas, then use the left sidebar and click Calendar from the dashboard.',
+    image: require('./assets/canvas-help/step-dashboard.jpg'),
+  },
+  {
+    label: 'Click Calendar Feed',
+    detail:
+      'Inside Calendar, look on the right side for Calendar Feed. That is the button shown in your recording.',
+    image: require('./assets/canvas-help/step-calendar.jpg'),
+  },
+  {
+    label: 'Copy the .ics link',
+    detail:
+      'Open the popup, copy the full .ics URL, then paste it into the Canvas calendar feed field above.',
+    image: require('./assets/canvas-help/step-feed.jpg'),
+  },
+] as const;
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
@@ -195,6 +228,16 @@ export default function App() {
   const [pasteImportText, setPasteImportText] = useState('');
   const [pasteImportMessage, setPasteImportMessage] = useState('');
   const displayStudentName = studentName.trim() || 'there';
+  const [passwordResetBusy, setPasswordResetBusy] = useState(false);
+  const [passwordResetMessage, setPasswordResetMessage] = useState('');
+  const [passwordResetTone, setPasswordResetTone] = useState<'info' | 'warning' | 'success'>(
+    'info',
+  );
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [resetPasswordConfirmInput, setResetPasswordConfirmInput] = useState('');
+  const [isPasswordRecoveryFlow, setIsPasswordRecoveryFlow] = useState(
+    hasPasswordRecoveryLink(),
+  );
 
   function resetStudentWorkspace() {
     setAssignments([]);
@@ -217,6 +260,12 @@ export default function App() {
     setHasRestoredRemoteSource(false);
     setManualMessage('');
     setPasteImportMessage('');
+    setPasswordResetBusy(false);
+    setPasswordResetMessage('');
+    setPasswordResetTone('info');
+    setResetPasswordInput('');
+    setResetPasswordConfirmInput('');
+    setIsPasswordRecoveryFlow(false);
   }
 
   const snapshot = useMemo(() => {
@@ -371,12 +420,20 @@ export default function App() {
     async function bootstrapAuth() {
       try {
         const existingSession = await getStudentSession();
+        const startedFromRecoveryLink = hasPasswordRecoveryLink();
         if (!active) {
           return;
         }
 
         setAuthSession(existingSession);
         setAuthState(existingSession ? 'signed_in' : 'signed_out');
+        if (existingSession && startedFromRecoveryLink) {
+          setIsPasswordRecoveryFlow(true);
+          setScreen('password_reset');
+          return;
+        }
+
+        setIsPasswordRecoveryFlow(false);
         setScreen(existingSession ? 'home' : 'auth');
       } catch (error) {
         if (!active) {
@@ -385,6 +442,7 @@ export default function App() {
 
         setAuthSession(null);
         setAuthState('signed_out');
+        setIsPasswordRecoveryFlow(false);
         setAuthMessage(
           error instanceof Error
             ? error.message
@@ -396,7 +454,7 @@ export default function App() {
 
     void bootstrapAuth();
 
-    const unsubscribe = subscribeToStudentAuthChanges((session) => {
+    const unsubscribe = subscribeToStudentAuthChanges((event, session) => {
       if (!active) {
         return;
       }
@@ -404,15 +462,28 @@ export default function App() {
       setAuthSession(session);
       setAuthState(session ? 'signed_in' : 'signed_out');
 
-      if (session) {
+      if (event === 'PASSWORD_RECOVERY' && session) {
         setAuthMessage('');
-        setHasRestoredRemoteSource(false);
-        if (screen === 'auth') {
-          setScreen('home');
-        }
+        setIsPasswordRecoveryFlow(true);
+        clearAuthRedirectState();
+        setScreen('password_reset');
         return;
       }
 
+      if (session) {
+        setAuthMessage('');
+        setHasRestoredRemoteSource(false);
+        setScreen((current) => {
+          if (current === 'auth' || current === 'onboarding' || current === 'connect') {
+            return 'home';
+          }
+
+          return current;
+        });
+        return;
+      }
+
+      setIsPasswordRecoveryFlow(false);
       resetStudentWorkspace();
       setScreen('auth');
     });
@@ -425,11 +496,13 @@ export default function App() {
 
   useEffect(() => {
     if (
-      !hasBackendConfig() ||
-      authState !== 'signed_in' ||
-      hasRestoredRemoteSource ||
-      !hasLoadedManualAssignments ||
-      !hasLoadedDirectCalendarWorkspace
+      !hasBackendConfig()
+      || authState !== 'signed_in'
+      || hasRestoredRemoteSource
+      || !hasLoadedManualAssignments
+      || !hasLoadedDirectCalendarWorkspace
+      || screen === 'password_reset'
+      || isPasswordRecoveryFlow
     ) {
       return;
     }
@@ -512,7 +585,9 @@ export default function App() {
     hasLoadedDirectCalendarWorkspace,
     hasLoadedManualAssignments,
     hasRestoredRemoteSource,
+    isPasswordRecoveryFlow,
     manualAssignments,
+    screen,
   ]);
 
   useEffect(() => {
@@ -624,6 +699,79 @@ export default function App() {
       setSyncMessage(
         error instanceof Error ? error.message : 'Could not sign you out right now.',
       );
+    }
+  }
+
+  async function handleSendPasswordResetEmail() {
+    const accountEmail = authSession?.user.email?.trim().toLowerCase();
+
+    if (!hasBackendConfig()) {
+      setPasswordResetTone('warning');
+      setPasswordResetMessage('Password reset needs the Supabase backend configuration.');
+      return;
+    }
+
+    if (!accountEmail) {
+      setPasswordResetTone('warning');
+      setPasswordResetMessage('Sign in again before requesting a password reset email.');
+      return;
+    }
+
+    try {
+      setPasswordResetBusy(true);
+      setPasswordResetTone('info');
+      setPasswordResetMessage('');
+      await sendPasswordResetEmail(accountEmail);
+      setPasswordResetTone('success');
+      setPasswordResetMessage(
+        `We sent a secure password reset link to ${accountEmail}. Open that email and Study Planner will bring you back to the password portal.`,
+      );
+    } catch (error) {
+      setPasswordResetTone('warning');
+      setPasswordResetMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not send the password reset email right now.',
+      );
+    } finally {
+      setPasswordResetBusy(false);
+    }
+  }
+
+  async function handleResetPasswordSubmit() {
+    if (resetPasswordInput.length < 8) {
+      setPasswordResetTone('warning');
+      setPasswordResetMessage('Use at least 8 characters for your new password.');
+      return;
+    }
+
+    if (resetPasswordInput !== resetPasswordConfirmInput) {
+      setPasswordResetTone('warning');
+      setPasswordResetMessage('Your new passwords do not match yet.');
+      return;
+    }
+
+    try {
+      setPasswordResetBusy(true);
+      setPasswordResetTone('info');
+      setPasswordResetMessage('');
+      await updateStudentPassword(resetPasswordInput);
+      clearAuthRedirectState();
+      setIsPasswordRecoveryFlow(false);
+      setResetPasswordInput('');
+      setResetPasswordConfirmInput('');
+      setPasswordResetTone('success');
+      setPasswordResetMessage('Password updated. You can keep going in Study Planner.');
+      setScreen('settings');
+    } catch (error) {
+      setPasswordResetTone('warning');
+      setPasswordResetMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not update your password right now.',
+      );
+    } finally {
+      setPasswordResetBusy(false);
     }
   }
 
@@ -1119,6 +1267,28 @@ export default function App() {
     );
   }
 
+  if (screen === 'password_reset') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <PasswordResetScreen
+          accountEmail={authSession?.user.email ?? null}
+          password={resetPasswordInput}
+          confirmPassword={resetPasswordConfirmInput}
+          message={passwordResetMessage}
+          messageTone={passwordResetTone}
+          isBusy={passwordResetBusy}
+          onPasswordChange={setResetPasswordInput}
+          onConfirmPasswordChange={setResetPasswordConfirmInput}
+          onSubmit={handleResetPasswordSubmit}
+          onBack={() => setScreen('settings')}
+        />
+      </SafeAreaView>
+    );
+  }
+
   if (hasBackendConfig() && authState === 'signed_in' && !hasRestoredRemoteSource) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -1215,6 +1385,9 @@ export default function App() {
           manualMessage={manualMessage}
           pasteImportText={pasteImportText}
           pasteImportMessage={pasteImportMessage}
+          passwordResetBusy={passwordResetBusy}
+          passwordResetMessage={passwordResetMessage}
+          passwordResetTone={passwordResetTone}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onManualDraftChange={handleManualDraftChange}
           onAddManualAssignment={handleAddManualAssignment}
@@ -1222,6 +1395,9 @@ export default function App() {
           onPasteImportTextChange={setPasteImportText}
           onPasteImport={handlePasteImport}
           onStartManualMode={handleStartManualMode}
+          onSendPasswordResetEmail={() => {
+            void handleSendPasswordResetEmail();
+          }}
           onNotificationsChange={(value) => {
             void handleNotificationsChange(value);
           }}
@@ -1754,6 +1930,23 @@ function ConnectCanvasScreen({
         <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
           <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
         </Pressable>
+      </View>
+
+      <SectionTitle
+        kicker="Canvas tutorial"
+        title="How to get the calendar feed link"
+      />
+
+      <View style={styles.tutorialList}>
+        {CANVAS_LINK_TUTORIAL_STEPS.map((step, index) => (
+          <CanvasTutorialCard
+            key={step.label}
+            number={index + 1}
+            label={step.label}
+            detail={step.detail}
+            imageSource={step.image}
+          />
+        ))}
       </View>
     </ScrollView>
   );
@@ -2428,6 +2621,9 @@ function SettingsScreen({
   manualMessage,
   pasteImportText,
   pasteImportMessage,
+  passwordResetBusy,
+  passwordResetMessage,
+  passwordResetTone,
   onCalendarFeedUrlChange,
   onManualDraftChange,
   onAddManualAssignment,
@@ -2435,6 +2631,7 @@ function SettingsScreen({
   onPasteImportTextChange,
   onPasteImport,
   onStartManualMode,
+  onSendPasswordResetEmail,
   onNotificationsChange,
   onOpenTutorial,
   onBack,
@@ -2457,6 +2654,9 @@ function SettingsScreen({
   manualMessage: string;
   pasteImportText: string;
   pasteImportMessage: string;
+  passwordResetBusy: boolean;
+  passwordResetMessage: string;
+  passwordResetTone: 'info' | 'warning' | 'success';
   onCalendarFeedUrlChange: (value: string) => void;
   onManualDraftChange: <K extends keyof ManualAssignmentDraft>(
     key: K,
@@ -2467,6 +2667,7 @@ function SettingsScreen({
   onPasteImportTextChange: (value: string) => void;
   onPasteImport: () => void;
   onStartManualMode: () => void;
+  onSendPasswordResetEmail: () => void;
   onNotificationsChange: (value: boolean) => void;
   onOpenTutorial: () => void;
   onBack: () => void;
@@ -2502,6 +2703,31 @@ function SettingsScreen({
           <Text style={styles.settingDetail}>
             {accountEmail ? `Signed in as ${accountEmail}` : 'Signed in to your Study Planner account'}
           </Text>
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Password</Text>
+          <Text style={styles.settingDetail}>
+            Send yourself a verified password reset email, then choose a new password in
+            the secure portal.
+          </Text>
+          <Pressable
+            style={[
+              styles.secondaryButtonWide,
+              (passwordResetBusy || !accountEmail) && styles.primaryButtonDisabled,
+            ]}
+            onPress={onSendPasswordResetEmail}
+            disabled={passwordResetBusy || !accountEmail}
+          >
+            <Text style={styles.secondaryButtonText}>
+              {passwordResetBusy ? 'Sending reset email...' : 'Change password'}
+            </Text>
+          </Pressable>
+          {passwordResetMessage ? (
+            <StatusBanner tone={passwordResetTone} text={passwordResetMessage} />
+          ) : null}
         </View>
 
         <View style={styles.settingDivider} />
@@ -2699,6 +2925,94 @@ function SettingsScreen({
   );
 }
 
+function PasswordResetScreen({
+  accountEmail,
+  password,
+  confirmPassword,
+  message,
+  messageTone,
+  isBusy,
+  onPasswordChange,
+  onConfirmPasswordChange,
+  onSubmit,
+  onBack,
+}: {
+  accountEmail: string | null;
+  password: string;
+  confirmPassword: string;
+  message: string;
+  messageTone: 'info' | 'warning' | 'success';
+  isBusy: boolean;
+  onPasswordChange: (value: string) => void;
+  onConfirmPasswordChange: (value: string) => void;
+  onSubmit: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
+      <HeaderBadge label="Password Reset" actionLabel="Back" onPress={onBack} />
+
+      <View style={styles.heroCard}>
+        <Text style={styles.eyebrow}>SECURE RESET</Text>
+        <Text style={styles.heroTitle}>Choose a new password in the secure reset portal.</Text>
+        <Text style={styles.heroBody}>
+          This recovery link came from your email so Study Planner can verify it is really
+          you before changing the password.
+        </Text>
+
+        <Text style={styles.settingDetail}>
+          {accountEmail
+            ? `Resetting the password for ${accountEmail}`
+            : 'Resetting your Study Planner account password.'}
+        </Text>
+
+        <Text style={styles.inputLabel}>New password</Text>
+        <TextInput
+          value={password}
+          onChangeText={onPasswordChange}
+          secureTextEntry
+          textContentType="newPassword"
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="At least 8 characters"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
+        <Text style={styles.inputLabel}>Confirm new password</Text>
+        <TextInput
+          value={confirmPassword}
+          onChangeText={onConfirmPasswordChange}
+          secureTextEntry
+          textContentType="newPassword"
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="Re-enter your new password"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
+        {message ? <StatusBanner tone={messageTone} text={message} /> : null}
+
+        <Pressable
+          style={[styles.primaryButton, isBusy && styles.primaryButtonDisabled]}
+          onPress={onSubmit}
+          disabled={isBusy}
+        >
+          <Text style={styles.primaryButtonText}>
+            {isBusy ? 'Updating password...' : 'Save new password'}
+          </Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
 function HeaderBadge({
   label,
   actionLabel,
@@ -2854,6 +3168,29 @@ function TutorialStepCard({
     <View style={styles.tutorialStepCard}>
       <Text style={styles.tutorialStepLabel}>{label}</Text>
       <Text style={styles.tutorialStepDetail}>{detail}</Text>
+    </View>
+  );
+}
+
+function CanvasTutorialCard({
+  number,
+  label,
+  detail,
+  imageSource,
+}: {
+  number: number;
+  label: string;
+  detail: string;
+  imageSource: any;
+}) {
+  return (
+    <View style={styles.canvasTutorialCard}>
+      <Image source={imageSource} style={styles.canvasTutorialImage} resizeMode="cover" />
+      <View style={styles.canvasTutorialCopy}>
+        <Text style={styles.canvasTutorialStep}>Step {number}</Text>
+        <Text style={styles.canvasTutorialTitle}>{label}</Text>
+        <Text style={styles.canvasTutorialDetail}>{detail}</Text>
+      </View>
     </View>
   );
 }
@@ -4238,6 +4575,39 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tutorialStepDetail: {
+    color: '#645749',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  canvasTutorialCard: {
+    backgroundColor: '#FCFAF6',
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E7DDCF',
+  },
+  canvasTutorialImage: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    backgroundColor: '#E7DDCF',
+  },
+  canvasTutorialCopy: {
+    padding: 14,
+    gap: 6,
+  },
+  canvasTutorialStep: {
+    color: '#877664',
+    fontSize: 11,
+    textTransform: 'uppercase',
+    fontWeight: '700',
+  },
+  canvasTutorialTitle: {
+    color: '#1C251F',
+    fontSize: 18,
+    lineHeight: 24,
+    fontFamily: 'Georgia',
+  },
+  canvasTutorialDetail: {
     color: '#645749',
     fontSize: 14,
     lineHeight: 21,
