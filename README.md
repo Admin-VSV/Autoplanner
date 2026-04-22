@@ -67,6 +67,11 @@ This checks the currently supported V1 fallback paths:
 - demo-mode recommendation behavior
 - manual-entry recommendation behavior through the shared service
 
+If you want that QA script to exercise the live Supabase calendar-feed path after enabling required email verification, provide a verified test account first:
+
+- `QA_TEST_EMAIL`
+- `QA_TEST_PASSWORD`
+
 Run the full repo test command:
 
 ```powershell
@@ -109,6 +114,27 @@ Official provider setup docs:
 - [Supabase Google auth](https://supabase.com/docs/guides/auth/social-login/auth-google)
 - [Supabase Apple auth](https://supabase.com/docs/guides/auth/social-login/auth-apple)
 - [Supabase Azure auth](https://supabase.com/docs/guides/auth/social-login/auth-azure)
+
+## Email verification
+
+Password-based sign-up should require verified email before the student can use the app.
+
+For Supabase Auth:
+
+1. Open `Authentication -> Providers -> Email`.
+2. Keep `Confirm Email` enabled.
+3. Make sure your redirect allow list includes your local web origins and native redirect.
+
+Important:
+
+- if `Confirm Email` is disabled, Supabase implicitly trusts the typed address and auto-confirms it
+- this app now treats email verification as required and sends sign-up emails with an explicit redirect URL
+
+Optional app env:
+
+- `EXPO_PUBLIC_EMAIL_CONFIRMATION_REDIRECT_URL`
+  - leave blank to use the current web origin automatically
+  - set it explicitly if you want a fixed confirmation return URL
 
 ## Backend
 

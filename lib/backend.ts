@@ -5,6 +5,7 @@ import {
   type AuthChangeEvent,
   type Session,
   type SupabaseClient,
+  type User,
 } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
@@ -136,41 +137,36 @@ export async function requireStudentSession() {
 
 export async function signUpStudent(email: string, password: string) {
   const client = getBackendClient();
+  const redirectTo = getEmailConfirmationRedirectUrl();
   const { data, error } = await client.auth.signUp({
     email: email.trim(),
     password,
+    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
   });
 
   if (error) {
     throw new Error(error.message);
   }
 
-  if (data.session) {
-    return {
-      session: data.session,
-      needsEmailConfirmation: false,
-    };
+  if (!data.user) {
+    throw new Error('Study Planner could not start email verification right now.');
   }
 
-  try {
-    const signedIn = await signInStudent(email, password);
-    return {
-      session: signedIn,
-      needsEmailConfirmation: false,
-    };
-  } catch (signInError) {
-    const message =
-      signInError instanceof Error ? signInError.message : 'Check your email to finish sign-up.';
-
-    if (/confirm|verified|not confirmed/i.test(message)) {
-      return {
-        session: null,
-        needsEmailConfirmation: true,
-      };
+  if (!isConfirmedEmailUser(data.user)) {
+    if (data.session) {
+      await client.auth.signOut();
     }
 
-    throw signInError;
+    return {
+      session: null,
+      needsEmailConfirmation: true,
+    };
   }
+
+  await client.auth.signOut();
+  throw new Error(
+    'Email verification must stay required for password sign-up. Check Supabase Auth settings before continuing.',
+  );
 }
 
 export async function signInStudent(email: string, password: string) {
@@ -182,6 +178,11 @@ export async function signInStudent(email: string, password: string) {
 
   if (error || !data.session) {
     throw new Error(error?.message ?? 'Could not sign you in right now.');
+  }
+
+  if (!isConfirmedEmailUser(data.session.user)) {
+    await client.auth.signOut();
+    throw new Error('Verify your email from the sign-up link before signing in.');
   }
 
   return data.session;
@@ -614,4 +615,22 @@ function getPasswordResetRedirectUrl() {
   }
 
   return undefined;
+}
+
+function getEmailConfirmationRedirectUrl() {
+  const configuredRedirect = process.env.EXPO_PUBLIC_EMAIL_CONFIRMATION_REDIRECT_URL?.trim();
+
+  if (configuredRedirect) {
+    return configuredRedirect;
+  }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}${window.location.pathname}`;
+  }
+
+  return 'studypilot://auth/callback';
+}
+
+function isConfirmedEmailUser(user: User | null | undefined) {
+  return Boolean(user?.email_confirmed_at);
 }

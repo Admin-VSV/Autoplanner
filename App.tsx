@@ -473,6 +473,9 @@ export default function App() {
       if (session) {
         setAuthMessage('');
         setHasRestoredRemoteSource(false);
+        if (event === 'SIGNED_IN') {
+          clearAuthRedirectState();
+        }
         setScreen((current) => {
           if (current === 'auth' || current === 'onboarding' || current === 'connect') {
             return 'home';
@@ -635,7 +638,9 @@ export default function App() {
           setAuthMode('sign_in');
           setAuthPassword('');
           setAuthConfirmPassword('');
-          setAuthMessage('Check your inbox to confirm your account, then sign in here.');
+          setAuthMessage(
+            `We sent a verification link to ${trimmedEmail}. Open that email first, then sign in here.`,
+          );
           return;
         }
 
@@ -1767,7 +1772,7 @@ function AuthScreen({
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
             {isSignUp
-              ? 'Create your account, then Study Planner takes you into setup so you can connect your Canvas calendar and personalize the app.'
+              ? 'Create your account, then Study Planner sends a verification email. Open that link first, then sign in and continue into setup.'
               : 'Sign back in and Study Planner restores your saved Canvas setup before you continue working.'}
           </Text>
         </View>

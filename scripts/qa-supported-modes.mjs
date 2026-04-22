@@ -11,6 +11,8 @@ const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ||
   "https://ywnnxsfztmjmpyauzlry.supabase.co";
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
   "sb_publishable_kNyfz_exUWfGR2EwR5Bw7w_H-Z6JjRe";
+const QA_TEST_EMAIL = process.env.QA_TEST_EMAIL?.trim() || "";
+const QA_TEST_PASSWORD = process.env.QA_TEST_PASSWORD?.trim() || "";
 const CALENDAR_FIXTURE_URL = process.env.QA_CALENDAR_FIXTURE_URL?.trim() ||
   buildFixtureUrl();
 
@@ -50,6 +52,15 @@ async function run() {
 
 async function runCalendarFeedQa() {
   const session = await createTestSession();
+  if (!session) {
+    return {
+      skipped: true,
+      reason:
+        "Set QA_TEST_EMAIL and QA_TEST_PASSWORD to run the live calendar-feed backend QA now that email verification is required for sign-up.",
+      fixtureUrl: CALENDAR_FIXTURE_URL,
+    };
+  }
+
   const authHeaders = {
     apikey: SUPABASE_ANON_KEY,
     Authorization: `Bearer ${session.accessToken}`,
@@ -221,30 +232,31 @@ function runManualQa() {
 }
 
 async function createTestSession() {
-  const email = `codex.supported.${Date.now()}@example.com`;
-  const password = "StudyPlanner123!";
+  if (!QA_TEST_EMAIL || !QA_TEST_PASSWORD) {
+    return null;
+  }
 
-  const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       apikey: SUPABASE_ANON_KEY,
     },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email: QA_TEST_EMAIL, password: QA_TEST_PASSWORD }),
   });
 
   const payload = await response.json();
   if (!response.ok) {
-    throw new Error(`signup failed: ${response.status} ${JSON.stringify(payload)}`);
+    throw new Error(`sign-in failed: ${response.status} ${JSON.stringify(payload)}`);
   }
 
   const accessToken = payload.access_token || payload.session?.access_token;
   const userId = payload.user?.id || payload.session?.user?.id;
   if (!accessToken || !userId) {
-    throw new Error(`signup did not return a usable session: ${JSON.stringify(payload)}`);
+    throw new Error(`sign-in did not return a usable session: ${JSON.stringify(payload)}`);
   }
 
-  return { email, userId, accessToken };
+  return { email: QA_TEST_EMAIL, userId, accessToken };
 }
 
 async function callFunction(accessToken, functionName, options) {
