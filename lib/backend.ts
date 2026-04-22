@@ -24,6 +24,7 @@ WebBrowser.maybeCompleteAuthSession();
 const DEFAULT_SUPABASE_URL = 'https://ywnnxsfztmjmpyauzlry.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3bm54c2Z6dG1qbXB5YXV6bHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjU5NjMsImV4cCI6MjA5MTAwMTk2M30.a63zuz0Yvo6z52hXQb8h73lUpSu_n8k0RyDyXuJyELk';
+const DEFAULT_NATIVE_AUTH_REDIRECT_URL = 'studypilot://auth/callback';
 
 type CalendarConnectionRow = {
   feed_url: string;
@@ -309,6 +310,55 @@ export async function updateStudentPassword(nextPassword: string) {
   }
 }
 
+export async function createSessionFromAuthRedirectUrl(url: string) {
+  const client = getBackendClient();
+  const params = getAuthRedirectParams(url);
+  const authError = params.get('error_description') ?? params.get('error');
+
+  if (authError) {
+    throw new Error(authError);
+  }
+
+  const accessToken = params.get('access_token');
+  const refreshToken = params.get('refresh_token');
+  const code = params.get('code');
+  const flowType = params.get('type');
+
+  if (accessToken && refreshToken) {
+    const { data, error } = await client.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    return {
+      session: data.session,
+      flowType,
+    };
+  }
+
+  if (code) {
+    const exchange = await client.auth.exchangeCodeForSession(code);
+
+    if (exchange.error) {
+      throw new Error(exchange.error.message);
+    }
+
+    return {
+      session: exchange.data.session,
+      flowType,
+    };
+  }
+
+  return {
+    session: null,
+    flowType,
+  };
+}
+
 export function hasPasswordRecoveryLink() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
     return false;
@@ -447,6 +497,20 @@ export async function saveReminderPreferences(
   return mapReminderPreferencesRow(data);
 }
 
+export async function registerDevicePushToken(token: string, platformName: string) {
+  const client = getBackendClient();
+  const { data, error } = await client.rpc('register_device_push_token', {
+    token,
+    platform_name: platformName,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data;
+}
+
 export async function markAssignmentOverride(
   assignmentId: string,
   override: Exclude<ManualOverrideState, 'dismissed_today' | null>,
@@ -547,7 +611,7 @@ function getSocialAuthRedirectUrl() {
     return `${window.location.origin}${window.location.pathname}`;
   }
 
-  return 'studypilot://auth/callback';
+  return getNativeAuthRedirectUrl();
 }
 
 function mapOverrideState(value: string | null): ManualOverrideState {
@@ -642,7 +706,7 @@ function getPasswordResetRedirectUrl() {
     return window.location.origin;
   }
 
-  return undefined;
+  return getNativeAuthRedirectUrl();
 }
 
 function getEmailConfirmationRedirectUrl() {
@@ -656,9 +720,28 @@ function getEmailConfirmationRedirectUrl() {
     return `${window.location.origin}${window.location.pathname}`;
   }
 
-  return 'studypilot://auth/callback';
+  return getNativeAuthRedirectUrl();
 }
 
 function isConfirmedEmailUser(user: User | null | undefined) {
   return Boolean(user?.email_confirmed_at);
+}
+
+function getNativeAuthRedirectUrl() {
+  return process.env.EXPO_PUBLIC_NATIVE_AUTH_REDIRECT_URL?.trim()
+    || DEFAULT_NATIVE_AUTH_REDIRECT_URL;
+}
+
+function getAuthRedirectParams(url: string) {
+  const parsedUrl = new URL(url);
+  const params = new URLSearchParams(parsedUrl.search);
+  const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
+
+  for (const [key, value] of hashParams.entries()) {
+    if (!params.has(key)) {
+      params.set(key, value);
+    }
+  }
+
+  return params;
 }

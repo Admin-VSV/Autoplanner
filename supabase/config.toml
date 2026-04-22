@@ -22,7 +22,20 @@ enabled = false
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
-additional_redirect_urls = ["exp://127.0.0.1:19000", "studyplanner://auth/callback"]
+additional_redirect_urls = [
+  "exp://127.0.0.1:19000",
+  "studypilot://auth/callback",
+  "http://localhost:8081",
+  "http://localhost:8082",
+  "http://localhost:8083",
+  "http://localhost:8084",
+  "http://localhost:8085",
+  "http://127.0.0.1:8081",
+  "http://127.0.0.1:8082",
+  "http://127.0.0.1:8083",
+  "http://127.0.0.1:8084",
+  "http://127.0.0.1:8085",
+]
 jwt_expiry = 3600
 enable_signup = true
 

@@ -1,3 +1,5 @@
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -5,6 +7,7 @@ import {
   ActivityIndicator,
   Image,
   Linking,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -21,6 +24,7 @@ import {
 } from './studyplanner/fixtures';
 import {
   clearAuthRedirectState,
+  createSessionFromAuthRedirectUrl,
   connectCanvasWithAccessKeyAndSync,
   getStudentSession,
   hasBackendConfig,
@@ -31,6 +35,7 @@ import {
   refreshCanvasSync,
   markCalendarAssignmentOverride,
   markAssignmentOverride,
+  registerDevicePushToken,
   saveReminderPreferences,
   saveCalendarFeedAndSync,
   sendPasswordResetEmail,
@@ -62,6 +67,15 @@ import type {
   RankedAssignment,
   StudyPlannerAssignment,
 } from './studyplanner/recommendation-engine';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 type PlannerScreen = 'home' | 'today' | 'upcoming' | 'signals' | 'reminders';
 type Screen =
@@ -207,6 +221,9 @@ export default function App() {
   const [syncState, setSyncState] = useState<SyncState>('idle');
   const [syncMessage, setSyncMessage] = useState('');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [hasLoadedReminderPreferences, setHasLoadedReminderPreferences] = useState(
+    !hasBackendConfig(),
+  );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [dataMode, setDataMode] = useState<DataMode>('demo');
   const [calendarFeedUrl, setCalendarFeedUrl] = useState(getDefaultCalendarFeedUrl());
@@ -259,6 +276,7 @@ export default function App() {
     setQuietHoursStart(null);
     setQuietHoursEnd(null);
     setNotificationsEnabled(true);
+    setHasLoadedReminderPreferences(!hasBackendConfig());
     setSyncState('idle');
     setSyncMessage('');
     setSelectedTaskId(null);
@@ -419,6 +437,7 @@ export default function App() {
 
   useEffect(() => {
     if (!hasBackendConfig()) {
+      setHasLoadedReminderPreferences(true);
       setAuthState('demo');
       setScreen(
         manualAssignments.length > 0 || directCalendarWorkspace ? 'home' : 'onboarding',
@@ -430,8 +449,20 @@ export default function App() {
 
     async function bootstrapAuth() {
       try {
+        let nativeFlowType: string | null = null;
+
+        if (Platform.OS !== 'web') {
+          const initialUrl = await Linking.getInitialURL();
+          if (initialUrl) {
+            const redirectResult = await createSessionFromAuthRedirectUrl(initialUrl);
+            nativeFlowType = redirectResult.flowType;
+          }
+        }
+
         const existingSession = await getStudentSession();
-        const startedFromRecoveryLink = hasPasswordRecoveryLink();
+        const startedFromRecoveryLink = Platform.OS === 'web'
+          ? hasPasswordRecoveryLink()
+          : nativeFlowType === 'recovery';
         if (!active) {
           return;
         }
@@ -505,9 +536,51 @@ export default function App() {
       setScreen('auth');
     });
 
+    const nativeLinkSubscription = Platform.OS === 'web'
+      ? null
+      : Linking.addEventListener('url', ({ url }) => {
+        void (async () => {
+          try {
+            const redirectResult = await createSessionFromAuthRedirectUrl(url);
+
+            if (!active || !redirectResult.session) {
+              return;
+            }
+
+            setAuthSession(redirectResult.session);
+            setAuthState('signed_in');
+            setAuthMessageTone('info');
+            setAuthMessage('');
+            setHasRestoredRemoteSource(false);
+
+            if (redirectResult.flowType === 'recovery') {
+              setIsPasswordRecoveryFlow(true);
+              setScreen('password_reset');
+              return;
+            }
+
+            setIsPasswordRecoveryFlow(false);
+            setScreen('home');
+          } catch (error) {
+            if (!active) {
+              return;
+            }
+
+            setAuthMessageTone('warning');
+            setAuthMessage(
+              error instanceof Error
+                ? error.message
+                : 'Study Planner could not finish that secure auth link.',
+            );
+            setScreen('auth');
+          }
+        })();
+      });
+
     return () => {
       active = false;
       unsubscribe?.();
+      nativeLinkSubscription?.remove();
     };
   }, [directCalendarWorkspace, manualAssignments.length]);
 
@@ -537,6 +610,8 @@ export default function App() {
         if (!active) {
           return;
         }
+
+        setHasLoadedReminderPreferences(true);
 
         if (reminderPreferencesResult.status === 'fulfilled') {
           applyReminderPreferences(reminderPreferencesResult.value);
@@ -606,6 +681,60 @@ export default function App() {
     manualAssignments,
     screen,
   ]);
+
+  useEffect(() => {
+    if (
+      Platform.OS === 'web'
+      || !hasBackendConfig()
+      || authState !== 'signed_in'
+      || !authSession
+      || !hasLoadedReminderPreferences
+      || !notificationsEnabled
+    ) {
+      return;
+    }
+
+    let active = true;
+
+    async function ensurePushRegistration() {
+      try {
+        const token = await registerForPushNotificationsAsync();
+
+        if (!active || !token) {
+          return;
+        }
+
+        await registerDevicePushToken(token, Platform.OS);
+      } catch (error) {
+        if (!active) {
+          return;
+        }
+
+        console.warn(
+          error instanceof Error
+            ? error.message
+            : 'Study Planner could not register this device for push reminders.',
+        );
+      }
+    }
+
+    void ensurePushRegistration();
+
+    const pushTokenSubscription = Notifications.addPushTokenListener((token) => {
+      void registerDevicePushToken(token.data, Platform.OS).catch((error) => {
+        console.warn(
+          error instanceof Error
+            ? error.message
+            : 'Study Planner could not refresh the push token on this device.',
+        );
+      });
+    });
+
+    return () => {
+      active = false;
+      pushTokenSubscription.remove();
+    };
+  }, [authSession, authState, hasLoadedReminderPreferences, notificationsEnabled]);
 
   useEffect(() => {
     if (!hasBackendConfig()) {
@@ -3834,6 +3963,49 @@ async function openCanvasLink(url: string | null) {
   }
 
   await Linking.openURL(url);
+}
+
+async function registerForPushNotificationsAsync() {
+  if (Platform.OS === 'web') {
+    return null;
+  }
+
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'Default',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  }
+
+  let permissions = await Notifications.getPermissionsAsync();
+  let isGranted = isNotificationPermissionGranted(permissions);
+
+  if (!isGranted) {
+    permissions = await Notifications.requestPermissionsAsync();
+    isGranted = isNotificationPermissionGranted(permissions);
+  }
+
+  if (!isGranted) {
+    return null;
+  }
+
+  const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+  const token = projectId
+    ? await Notifications.getExpoPushTokenAsync({ projectId })
+    : await Notifications.getExpoPushTokenAsync();
+
+  return token.data;
+}
+
+function isNotificationPermissionGranted(
+  permissions: Notifications.NotificationPermissionsStatus,
+) {
+  const iosStatus = permissions.ios?.status;
+
+  return permissions.granted
+    || iosStatus === Notifications.IosAuthorizationStatus.AUTHORIZED
+    || iosStatus === Notifications.IosAuthorizationStatus.PROVISIONAL
+    || iosStatus === Notifications.IosAuthorizationStatus.EPHEMERAL;
 }
 
 function formatBucket(bucket: RankedAssignment['bucket']) {
