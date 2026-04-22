@@ -179,7 +179,8 @@ const CANVAS_LINK_TUTORIAL_STEPS = [
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
-  const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
+  const [canvasDomain, setCanvasDomain] = useState('');
+  const [canvasDomainInput, setCanvasDomainInput] = useState('');
   const [canvasApiAccessKey, setCanvasApiAccessKey] = useState('');
   const [studentName, setStudentName] = useState('');
   const [authState, setAuthState] = useState<AuthState>(hasBackendConfig() ? 'checking' : 'demo');
@@ -247,6 +248,7 @@ export default function App() {
     showCanvasBackupOptions || !hasBackendConfig() || dataMode === 'calendar' || dataMode === 'manual';
 
   function resetStudentWorkspace() {
+    setCanvasDomainInput('');
     setCanvasApiAccessKey('');
     setAssignments([]);
     setLastSyncAt(null);
@@ -1071,7 +1073,7 @@ export default function App() {
   }
 
   async function handleCanvasApiConnect() {
-    const trimmedDomain = canvasDomain.trim();
+    const trimmedDomain = canvasDomainInput.trim() || canvasDomain.trim();
     const trimmedAccessKey = canvasApiAccessKey.trim();
 
     if (hasBackendConfig() && !authSession) {
@@ -1108,6 +1110,8 @@ export default function App() {
       const backendSnapshot = await loadBackendSnapshot();
       applyLiveBackendSnapshot(backendSnapshot);
       setDataMode('live');
+      setCanvasDomain(trimmedDomain);
+      setCanvasDomainInput('');
       setCalendarState('idle');
       setCalendarMessage('');
       setCalendarConnectionMode('backend');
@@ -1456,12 +1460,13 @@ export default function App() {
         <ConnectCanvasScreen
           studentName={displayStudentName}
           canvasDomain={canvasDomain}
+          canvasDomainInput={canvasDomainInput}
           canvasApiAccessKey={canvasApiAccessKey}
           calendarFeedUrl={calendarFeedUrl}
           showBackupOptions={shouldShowCanvasBackupOptions}
           syncState={syncState}
           syncMessage={syncMessage}
-          onCanvasDomainChange={setCanvasDomain}
+          onCanvasDomainChange={setCanvasDomainInput}
           onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onToggleBackupOptions={() => setShowCanvasBackupOptions((current) => !current)}
@@ -1484,6 +1489,7 @@ export default function App() {
           accountEmail={authSession?.user.email ?? null}
           notificationsEnabled={notificationsEnabled}
           canvasDomain={canvasDomain}
+          canvasDomainInput={canvasDomainInput}
           canvasApiAccessKey={canvasApiAccessKey}
           calendarFeedUrl={calendarFeedUrl}
           showBackupOptions={shouldShowCanvasBackupOptions}
@@ -1502,7 +1508,7 @@ export default function App() {
           passwordResetBusy={passwordResetBusy}
           passwordResetMessage={passwordResetMessage}
           passwordResetTone={passwordResetTone}
-          onCanvasDomainChange={setCanvasDomain}
+          onCanvasDomainChange={setCanvasDomainInput}
           onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onConnectApi={handleCanvasApiConnect}
@@ -1768,6 +1774,12 @@ function AuthScreen({
   onSocialAuth: (provider: SocialAuthProvider) => void;
 }) {
   const isSignUp = authMode === 'sign_up';
+  const isEmailReady = email.trim().length > 0;
+  const isPasswordReady = password.trim().length > 0;
+  const isConfirmReady = confirmPassword.trim().length > 0;
+  const canSubmit = isSignUp
+    ? isEmailReady && isPasswordReady && isConfirmReady
+    : isEmailReady && isPasswordReady;
 
   return (
     <ScrollView
@@ -1895,6 +1907,12 @@ function AuthScreen({
           </>
         ) : null}
 
+        {isSignUp && !canSubmit ? (
+          <Text style={styles.inputRequirementText}>
+            Fill in every sign-up field before continuing.
+          </Text>
+        ) : null}
+
         <View style={styles.lowStressCard}>
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
@@ -1909,9 +1927,9 @@ function AuthScreen({
         ) : null}
 
         <Pressable
-          style={[styles.primaryButton, isBusy && styles.primaryButtonDisabled]}
+          style={[styles.primaryButton, (isBusy || !canSubmit) && styles.primaryButtonDisabled]}
           onPress={onSubmit}
-          disabled={isBusy}
+          disabled={isBusy || !canSubmit}
         >
           <Text style={styles.primaryButtonText}>
             {isBusy
@@ -1946,6 +1964,7 @@ function LoadingScreen({ message }: { message: string }) {
 function ConnectCanvasScreen({
   studentName,
   canvasDomain,
+  canvasDomainInput,
   canvasApiAccessKey,
   calendarFeedUrl,
   showBackupOptions,
@@ -1962,6 +1981,7 @@ function ConnectCanvasScreen({
 }: {
   studentName: string;
   canvasDomain: string;
+  canvasDomainInput: string;
   canvasApiAccessKey: string;
   calendarFeedUrl: string;
   showBackupOptions: boolean;
@@ -1977,6 +1997,9 @@ function ConnectCanvasScreen({
   onStartManualMode: () => void;
 }) {
   const isBusy = syncState === 'connecting' || syncState === 'syncing';
+  const domainHint = canvasDomain.trim() || 'school.instructure.com';
+  const canAttemptApiConnect = (canvasDomainInput.trim() || canvasDomain.trim()).length > 0
+    && canvasApiAccessKey.trim().length > 0;
 
   return (
     <ScrollView
@@ -1996,12 +2019,17 @@ function ConnectCanvasScreen({
         </Text>
 
         <Text style={styles.inputLabel}>Canvas domain</Text>
+        <Text style={styles.fieldContextText}>
+          {canvasDomain.trim()
+            ? `Current domain: ${canvasDomain}`
+            : `Example domain: ${domainHint}`}
+        </Text>
         <TextInput
-          value={canvasDomain}
+          value={canvasDomainInput}
           onChangeText={onCanvasDomainChange}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="school.instructure.com"
+          placeholder="Enter Canvas domain"
           placeholderTextColor="#8C7A69"
           style={styles.input}
           editable={!isBusy}
@@ -2053,9 +2081,9 @@ function ConnectCanvasScreen({
         ) : null}
 
         <Pressable
-          style={[styles.primaryButton, isBusy && styles.primaryButtonDisabled]}
+          style={[styles.primaryButton, (isBusy || !canAttemptApiConnect) && styles.primaryButtonDisabled]}
           onPress={onConnectApi}
-          disabled={isBusy}
+          disabled={isBusy || !canAttemptApiConnect}
         >
           <Text style={styles.primaryButtonText}>
             {syncState === 'connecting'
@@ -2799,6 +2827,7 @@ function SettingsScreen({
   accountEmail,
   notificationsEnabled,
   canvasDomain,
+  canvasDomainInput,
   canvasApiAccessKey,
   calendarFeedUrl,
   showBackupOptions,
@@ -2838,6 +2867,7 @@ function SettingsScreen({
   accountEmail: string | null;
   notificationsEnabled: boolean;
   canvasDomain: string;
+  canvasDomainInput: string;
   canvasApiAccessKey: string;
   calendarFeedUrl: string;
   showBackupOptions: boolean;
@@ -2877,6 +2907,10 @@ function SettingsScreen({
   onRefresh: () => void;
   onSignOut: () => void;
 }) {
+  const domainHint = canvasDomain.trim() || 'school.instructure.com';
+  const canAttemptApiConnect = (canvasDomainInput.trim() || canvasDomain.trim()).length > 0
+    && canvasApiAccessKey.trim().length > 0;
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -2977,14 +3011,19 @@ function SettingsScreen({
               : 'Paste your Canvas domain and API access key to move this account onto the highest-confidence sync path.'}
           </Text>
           <TextInput
-            value={canvasDomain}
+            value={canvasDomainInput}
             onChangeText={onCanvasDomainChange}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="school.instructure.com"
+            placeholder="Enter Canvas domain"
             placeholderTextColor="#8C7A69"
             style={styles.input}
           />
+          <Text style={styles.fieldContextText}>
+            {canvasDomain.trim()
+              ? `Current domain: ${canvasDomain}`
+              : `Example domain: ${domainHint}`}
+          </Text>
           <TextInput
             value={canvasApiAccessKey}
             onChangeText={onCanvasApiAccessKeyChange}
@@ -2997,7 +3036,14 @@ function SettingsScreen({
             style={styles.input}
           />
           <View style={styles.actionRow}>
-            <Pressable style={styles.primaryButtonInline} onPress={onConnectApi}>
+            <Pressable
+              style={[
+                styles.primaryButtonInline,
+                !canAttemptApiConnect && styles.primaryButtonDisabled,
+              ]}
+              onPress={onConnectApi}
+              disabled={!canAttemptApiConnect}
+            >
               <Text style={styles.primaryButtonText}>
                 {dataMode === 'live' ? 'Reconnect Canvas API' : 'Connect Canvas API'}
               </Text>
@@ -3802,8 +3848,35 @@ function formatSubmissionState(state: StudyPlannerAssignment['submissionState'])
   return state.replace(/_/g, ' ');
 }
 
-function getAssignmentSourceType(task: Pick<StudyPlannerAssignment, 'sourceType'>) {
-  return task.sourceType ?? 'manual';
+function getAssignmentSourceType(
+  task: Partial<
+    Pick<
+      StudyPlannerAssignment,
+      'sourceType' | 'confidenceLevel' | 'submissionState' | 'canvasUrl'
+    >
+  >,
+) {
+  if (task.sourceType) {
+    return task.sourceType;
+  }
+
+  if (task.confidenceLevel === 'high') {
+    return 'canvas_api';
+  }
+
+  if (task.confidenceLevel === 'medium') {
+    return 'calendar_feed';
+  }
+
+  if (
+    task.canvasUrl
+    && task.submissionState
+    && task.submissionState !== 'unknown'
+  ) {
+    return 'canvas_api';
+  }
+
+  return 'manual';
 }
 
 function getAssignmentConfidenceLevel(task: Pick<StudyPlannerAssignment, 'confidenceLevel' | 'sourceType'>) {
@@ -3922,11 +3995,15 @@ function buildTaskConfirmationCopy(
     return 'Imported from pasted Canvas text. Double-check details before trusting it fully.';
   }
 
+  if (getAssignmentSourceType(task) === 'manual') {
+    return 'You entered this manually, so your confirmation is the source of truth.';
+  }
+
   if (getAssignmentSourceType(task) === 'demo') {
     return 'This is demo data for learning the flow, not a real school sync.';
   }
 
-  return 'You entered this manually, so your confirmation is the source of truth.';
+  return 'Study Planner still needs one more confirmation before it can fully trust this task.';
 }
 
 function buildOverrideSavedMessage(
@@ -4311,6 +4388,13 @@ const styles = StyleSheet.create({
     marginTop: 10,
     color: '#8A5B22',
     fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  fieldContextText: {
+    marginTop: 8,
+    color: '#7C6A58',
+    fontSize: 12,
     lineHeight: 18,
     fontWeight: '600',
   },
