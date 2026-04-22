@@ -188,6 +188,9 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [authMessage, setAuthMessage] = useState('');
+  const [authMessageTone, setAuthMessageTone] = useState<'info' | 'warning' | 'success'>(
+    'info',
+  );
   const [authBusy, setAuthBusy] = useState(false);
   const [authBusyProvider, setAuthBusyProvider] = useState<SocialAuthProvider | null>(null);
   const [assignments, setAssignments] = useState<StudyPlannerAssignment[]>([]);
@@ -443,6 +446,7 @@ export default function App() {
         setAuthSession(null);
         setAuthState('signed_out');
         setIsPasswordRecoveryFlow(false);
+        setAuthMessageTone('warning');
         setAuthMessage(
           error instanceof Error
             ? error.message
@@ -463,6 +467,7 @@ export default function App() {
       setAuthState(session ? 'signed_in' : 'signed_out');
 
       if (event === 'PASSWORD_RECOVERY' && session) {
+        setAuthMessageTone('info');
         setAuthMessage('');
         setIsPasswordRecoveryFlow(true);
         clearAuthRedirectState();
@@ -471,6 +476,7 @@ export default function App() {
       }
 
       if (session) {
+        setAuthMessageTone('info');
         setAuthMessage('');
         setHasRestoredRemoteSource(false);
         if (event === 'SIGNED_IN') {
@@ -603,6 +609,7 @@ export default function App() {
 
   async function handleAuthSubmit() {
     if (!hasBackendConfig()) {
+      setAuthMessageTone('warning');
       setAuthMessage('Study Planner could not find a usable backend configuration.');
       return;
     }
@@ -610,17 +617,20 @@ export default function App() {
     const trimmedEmail = authEmail.trim().toLowerCase();
 
     if (!trimmedEmail || !authPassword) {
+      setAuthMessageTone('warning');
       setAuthMessage('Enter your email and password to continue.');
       return;
     }
 
     if (authMode === 'sign_up') {
       if (authPassword.length < 8) {
+        setAuthMessageTone('warning');
         setAuthMessage('Use at least 8 characters so your account is safe and easy to trust.');
         return;
       }
 
       if (authPassword !== authConfirmPassword) {
+        setAuthMessageTone('warning');
         setAuthMessage('Your passwords do not match yet.');
         return;
       }
@@ -629,6 +639,7 @@ export default function App() {
     try {
       setAuthBusy(true);
       setAuthBusyProvider(null);
+      setAuthMessageTone('info');
       setAuthMessage('');
 
       if (authMode === 'sign_up') {
@@ -638,6 +649,7 @@ export default function App() {
           setAuthMode('sign_in');
           setAuthPassword('');
           setAuthConfirmPassword('');
+          setAuthMessageTone('success');
           setAuthMessage(
             `We sent a verification link to ${trimmedEmail}. Open that email first, then sign in here.`,
           );
@@ -648,6 +660,7 @@ export default function App() {
         setAuthState('signed_in');
         setHasRestoredRemoteSource(false);
         setScreen('onboarding');
+        setAuthMessageTone('success');
         setAuthMessage("Account created. Let's set up your Study Planner.");
         return;
       }
@@ -657,8 +670,10 @@ export default function App() {
       setAuthState('signed_in');
       setHasRestoredRemoteSource(false);
       setScreen('onboarding');
+      setAuthMessageTone('success');
       setAuthMessage("Welcome back. Let's get your setup ready.");
     } catch (error) {
+      setAuthMessageTone('warning');
       setAuthMessage(
         error instanceof Error ? error.message : 'Could not sign you in right now.',
       );
@@ -671,6 +686,7 @@ export default function App() {
     try {
       setAuthBusy(true);
       setAuthBusyProvider(provider);
+      setAuthMessageTone('info');
       setAuthMessage('');
 
       const session = await signInWithSocialProvider(provider);
@@ -680,9 +696,11 @@ export default function App() {
         setAuthState('signed_in');
         setHasRestoredRemoteSource(false);
         setScreen('onboarding');
+        setAuthMessageTone('success');
         setAuthMessage(`Welcome in. ${SOCIAL_PROVIDER_COPY[provider].title.replace('Continue with ', '')} sign-in worked.`);
       }
     } catch (error) {
+      setAuthMessageTone('warning');
       setAuthMessage(
         error instanceof Error
           ? error.message
@@ -691,6 +709,46 @@ export default function App() {
     } finally {
       setAuthBusy(false);
       setAuthBusyProvider(null);
+    }
+  }
+
+  async function handleForgotPasswordFromAuth() {
+    const trimmedEmail = authEmail.trim().toLowerCase();
+
+    if (!hasBackendConfig()) {
+      setAuthMessageTone('warning');
+      setAuthMessage('Study Planner could not find a usable backend configuration.');
+      return;
+    }
+
+    if (!trimmedEmail) {
+      setAuthMessageTone('warning');
+      setAuthMessage('Enter your email first so Study Planner knows where to send the reset link.');
+      return;
+    }
+
+    try {
+      setAuthBusy(true);
+      setAuthBusyProvider(null);
+      setAuthMessageTone('info');
+      setAuthMessage('');
+      await sendPasswordResetEmail(trimmedEmail);
+      setAuthPassword('');
+      setAuthConfirmPassword('');
+      setAuthMode('sign_in');
+      setAuthMessageTone('success');
+      setAuthMessage(
+        `We sent a secure password reset link to ${trimmedEmail}. Open that email and come back through the reset portal.`,
+      );
+    } catch (error) {
+      setAuthMessageTone('warning');
+      setAuthMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not send the password reset email right now.',
+      );
+    } finally {
+      setAuthBusy(false);
     }
   }
 
@@ -1317,6 +1375,7 @@ export default function App() {
           password={authPassword}
           confirmPassword={authConfirmPassword}
           message={authMessage}
+          messageTone={authMessageTone}
           isBusy={authBusy}
           busyProvider={authBusyProvider}
           onEmailChange={setAuthEmail}
@@ -1324,6 +1383,9 @@ export default function App() {
           onConfirmPasswordChange={setAuthConfirmPassword}
           onModeChange={setAuthMode}
           onSubmit={handleAuthSubmit}
+          onForgotPassword={() => {
+            void handleForgotPasswordFromAuth();
+          }}
           onSocialAuth={handleSocialAuth}
         />
       </SafeAreaView>
@@ -1627,6 +1689,7 @@ function AuthScreen({
   password,
   confirmPassword,
   message,
+  messageTone,
   isBusy,
   busyProvider,
   onEmailChange,
@@ -1634,6 +1697,7 @@ function AuthScreen({
   onConfirmPasswordChange,
   onModeChange,
   onSubmit,
+  onForgotPassword,
   onSocialAuth,
 }: {
   authMode: AuthMode;
@@ -1641,6 +1705,7 @@ function AuthScreen({
   password: string;
   confirmPassword: string;
   message: string;
+  messageTone: 'info' | 'warning' | 'success';
   isBusy: boolean;
   busyProvider: SocialAuthProvider | null;
   onEmailChange: (value: string) => void;
@@ -1648,6 +1713,7 @@ function AuthScreen({
   onConfirmPasswordChange: (value: string) => void;
   onModeChange: (value: AuthMode) => void;
   onSubmit: () => void;
+  onForgotPassword: () => void;
   onSocialAuth: (provider: SocialAuthProvider) => void;
 }) {
   const isSignUp = authMode === 'sign_up';
@@ -1750,6 +1816,16 @@ function AuthScreen({
           editable={!isBusy}
         />
 
+        {!isSignUp ? (
+          <Pressable
+            style={[styles.inlineTextButton, isBusy && styles.primaryButtonDisabled]}
+            onPress={onForgotPassword}
+            disabled={isBusy}
+          >
+            <Text style={styles.inlineTextButtonText}>Forgot your password?</Text>
+          </Pressable>
+        ) : null}
+
         {isSignUp ? (
           <>
             <Text style={styles.inputLabel}>Confirm password</Text>
@@ -1778,12 +1854,7 @@ function AuthScreen({
         </View>
 
         {message ? (
-          <StatusBanner
-            tone={message.toLowerCase().includes('welcome') || message.toLowerCase().includes('created')
-              ? 'success'
-              : 'warning'}
-            text={message}
-          />
+          <StatusBanner tone={messageTone} text={message} />
         ) : null}
 
         <Pressable
