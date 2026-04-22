@@ -35,8 +35,8 @@ type ExistingAssignmentState = {
 };
 
 export type SyncEnv = {
-  canvasClientId: string;
-  canvasClientSecret: string;
+  canvasClientId?: string | null;
+  canvasClientSecret?: string | null;
 };
 
 export async function ensureFreshCanvasConnection(
@@ -50,6 +50,10 @@ export async function ensureFreshCanvasConnection(
 
   if (!connection.refresh_token) {
     throw new Error("Canvas access token expired and no refresh token is available");
+  }
+
+  if (!env.canvasClientId || !env.canvasClientSecret) {
+    throw new Error("Canvas OAuth refresh needs CANVAS_CLIENT_ID and CANVAS_CLIENT_SECRET");
   }
 
   const token = await refreshCanvasAccessToken({

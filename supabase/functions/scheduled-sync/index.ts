@@ -69,11 +69,6 @@ Deno.serve(async (request) => {
       }
     }
 
-    if ((dueConnections ?? []).length > 0) {
-      requireEnv(env.canvasClientId, "CANVAS_CLIENT_ID");
-      requireEnv(env.canvasClientSecret, "CANVAS_CLIENT_SECRET");
-    }
-
     for (const connection of dueConnections ?? []) {
       const syncRunId = await createSyncRun(adminClient, connection.user_id, connection.id, "scheduled");
 

@@ -358,6 +358,34 @@ export async function connectCanvasAndSync(canvasDomain: string) {
   return refreshCanvasSyncWithToken(session.access_token);
 }
 
+export async function connectCanvasWithAccessKeyAndSync(
+  canvasDomain: string,
+  accessToken: string,
+) {
+  const session = await requireStudentSession();
+
+  const connectResponse = await fetch(
+    `${getSupabaseUrl()}/functions/v1/canvas-token-connect`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        canvasDomain,
+        accessToken,
+      }),
+    },
+  );
+
+  if (!connectResponse.ok) {
+    throw new Error(await readError(connectResponse));
+  }
+
+  return refreshCanvasSyncWithToken(session.access_token);
+}
+
 export async function loadBackendSnapshot(): Promise<BackendSnapshot> {
   const session = await requireStudentSession();
   const response = await fetch(

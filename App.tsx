@@ -21,7 +21,7 @@ import {
 } from './studyplanner/fixtures';
 import {
   clearAuthRedirectState,
-  connectCanvasAndSync,
+  connectCanvasWithAccessKeyAndSync,
   getStudentSession,
   hasBackendConfig,
   hasPasswordRecoveryLink,
@@ -180,6 +180,7 @@ const CANVAS_LINK_TUTORIAL_STEPS = [
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('school.instructure.com');
+  const [canvasApiAccessKey, setCanvasApiAccessKey] = useState('');
   const [studentName, setStudentName] = useState('');
   const [authState, setAuthState] = useState<AuthState>(hasBackendConfig() ? 'checking' : 'demo');
   const [authMode, setAuthMode] = useState<AuthMode>('sign_up');
@@ -215,6 +216,7 @@ export default function App() {
   const [calendarMessage, setCalendarMessage] = useState('');
   const [calendarConnectionMode, setCalendarConnectionMode] =
     useState<CalendarConnectionMode>('backend');
+  const [showCanvasBackupOptions, setShowCanvasBackupOptions] = useState(false);
   const [hasRestoredRemoteSource, setHasRestoredRemoteSource] = useState(false);
   const [manualAssignments, setManualAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [hasLoadedManualAssignments, setHasLoadedManualAssignments] = useState(false);
@@ -241,8 +243,11 @@ export default function App() {
   const [isPasswordRecoveryFlow, setIsPasswordRecoveryFlow] = useState(
     hasPasswordRecoveryLink(),
   );
+  const shouldShowCanvasBackupOptions =
+    showCanvasBackupOptions || !hasBackendConfig() || dataMode === 'calendar' || dataMode === 'manual';
 
   function resetStudentWorkspace() {
+    setCanvasApiAccessKey('');
     setAssignments([]);
     setLastSyncAt(null);
     setReminderHistory([]);
@@ -260,6 +265,7 @@ export default function App() {
     setCalendarState('idle');
     setCalendarMessage('');
     setCalendarConnectionMode('backend');
+    setShowCanvasBackupOptions(false);
     setHasRestoredRemoteSource(false);
     setManualMessage('');
     setPasteImportMessage('');
@@ -866,6 +872,7 @@ export default function App() {
   }
 
   function handleStartManualMode() {
+    setShowCanvasBackupOptions(true);
     setDataMode('manual');
     setAssignments(manualAssignments);
     setLastSyncAt(new Date().toISOString());
@@ -1063,8 +1070,68 @@ export default function App() {
     setScreen('home');
   }
 
-  async function handleCanvasConnect() {
+  async function handleCanvasApiConnect() {
     const trimmedDomain = canvasDomain.trim();
+    const trimmedAccessKey = canvasApiAccessKey.trim();
+
+    if (hasBackendConfig() && !authSession) {
+      setAuthState('signed_out');
+      setSyncState('error');
+      setSyncMessage('Sign in to your Study Planner account before connecting Canvas.');
+      setScreen('auth');
+      return;
+    }
+
+    if (!trimmedDomain || !trimmedAccessKey) {
+      setSyncState('error');
+      setSyncMessage('Enter both your Canvas domain and Canvas API access key to use the strongest sync lane.');
+      return;
+    }
+
+    if (!hasBackendConfig()) {
+      setShowCanvasBackupOptions(true);
+      setSyncState('error');
+      setSyncMessage('Canvas API sync needs the Study Planner backend. Use one of the backup options below for now.');
+      return;
+    }
+
+    try {
+      setSyncState('connecting');
+      setSyncMessage('Validating your Canvas API access key...');
+      setCalendarMessage('');
+
+      await connectCanvasWithAccessKeyAndSync(trimmedDomain, trimmedAccessKey);
+
+      setSyncState('syncing');
+      setSyncMessage('Syncing your classes and finding what matters first...');
+
+      const backendSnapshot = await loadBackendSnapshot();
+      applyLiveBackendSnapshot(backendSnapshot);
+      setDataMode('live');
+      setCalendarState('idle');
+      setCalendarMessage('');
+      setCalendarConnectionMode('backend');
+      setCanvasApiAccessKey('');
+      setShowCanvasBackupOptions(false);
+      setSyncState('idle');
+      setSyncMessage('');
+      setScreen('home');
+    } catch (error) {
+      setShowCanvasBackupOptions(true);
+      setCalendarMessage(
+        error instanceof Error ? error.message : 'Could not connect the Canvas API.',
+      );
+      setCalendarState('error');
+      setSyncState('error');
+      setSyncMessage(
+        error instanceof Error
+          ? error.message
+          : 'Canvas API connection failed.',
+      );
+    }
+  }
+
+  async function handleCalendarBackupConnect() {
     const trimmedCalendarFeedUrl = calendarFeedUrl.trim();
 
     if (hasBackendConfig() && !authSession) {
@@ -1075,80 +1142,53 @@ export default function App() {
       return;
     }
 
-    if (!trimmedCalendarFeedUrl && !trimmedDomain) {
+    if (!trimmedCalendarFeedUrl) {
       setSyncState('error');
-      setSyncMessage('Paste your Canvas calendar feed URL to connect, or enter a Canvas domain if your school supports API access.');
+      setSyncMessage('Paste your Canvas calendar feed URL to use the backup connection.');
       return;
     }
 
     try {
+      setShowCanvasBackupOptions(true);
       setSyncState('connecting');
-      setSyncMessage('Connecting your Canvas source...');
+      setSyncMessage('Connecting your Canvas calendar backup...');
 
-      if (trimmedCalendarFeedUrl) {
-        if (hasBackendConfig()) {
+      if (hasBackendConfig()) {
+        try {
+          await saveCalendarFeedAndSync(trimmedCalendarFeedUrl);
+          const backendSnapshot = await loadCalendarBackendSnapshot();
+          setAssignments(backendSnapshot.assignments);
+          setCalendarEvents(assignmentsToCalendarEvents(backendSnapshot.assignments));
+          setLastSyncAt(backendSnapshot.lastSyncAt);
+          if (backendSnapshot.feedUrl) {
+            setCalendarFeedUrl(backendSnapshot.feedUrl);
+          }
+          setCalendarConnectionMode('backend');
+          setCalendarState('ready');
+          setCalendarMessage('');
+          setDataMode('calendar');
+          setSyncState('idle');
+          setSyncMessage('Calendar feed backup connected. You can still switch up to Canvas API later.');
+          setScreen('home');
+          return;
+        } catch (error) {
+          const backendMessage = normalizeCalendarConnectError(error);
           try {
-            await saveCalendarFeedAndSync(trimmedCalendarFeedUrl);
-            const backendSnapshot = await loadCalendarBackendSnapshot();
-            setAssignments(backendSnapshot.assignments);
-            setCalendarEvents(assignmentsToCalendarEvents(backendSnapshot.assignments));
-            setLastSyncAt(backendSnapshot.lastSyncAt);
-            if (backendSnapshot.feedUrl) {
-              setCalendarFeedUrl(backendSnapshot.feedUrl);
-            }
-            setCalendarConnectionMode('backend');
-            setCalendarState('ready');
-            setCalendarMessage('');
-            setDataMode('calendar');
-            setSyncState('idle');
-            setSyncMessage('');
-            setScreen('home');
+            await connectCalendarDirect(trimmedCalendarFeedUrl, backendMessage);
             return;
-          } catch (error) {
-            const backendMessage = normalizeCalendarConnectError(error);
-            try {
-              await connectCalendarDirect(trimmedCalendarFeedUrl, backendMessage);
-              return;
-            } catch (directError) {
-              throw new Error(
-                `${backendMessage} ${normalizeDirectCalendarError(directError)}`.trim(),
-              );
-            }
+          } catch (directError) {
+            throw new Error(
+              `${backendMessage} ${normalizeDirectCalendarError(directError)}`.trim(),
+            );
           }
         }
-
-        try {
-          await connectCalendarDirect(trimmedCalendarFeedUrl);
-          return;
-        } catch (directError) {
-          throw new Error(normalizeDirectCalendarError(directError));
-        }
       }
 
-      if (!hasBackendConfig()) {
-        await delay(900);
-        setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
-        setLastSyncAt(new Date().toISOString());
-        setDataMode('demo');
-        setSyncState('partial');
-        setSyncMessage(
-          'Canvas API sync is not configured yet, so this is running in demo mode for now.',
-        );
-        setScreen('home');
-        return;
+      try {
+        await connectCalendarDirect(trimmedCalendarFeedUrl);
+      } catch (directError) {
+        throw new Error(normalizeDirectCalendarError(directError));
       }
-
-      await connectCanvasAndSync(trimmedDomain);
-
-      setSyncState('syncing');
-      setSyncMessage('Syncing your classes and finding what matters first...');
-
-      const backendSnapshot = await loadBackendSnapshot();
-      applyLiveBackendSnapshot(backendSnapshot);
-      setDataMode('live');
-      setSyncState('idle');
-      setSyncMessage('');
-      setScreen('home');
     } catch (error) {
       setCalendarMessage(
         error instanceof Error ? error.message : 'Could not load the Canvas calendar feed.',
@@ -1158,7 +1198,7 @@ export default function App() {
       setSyncMessage(
         error instanceof Error
           ? error.message
-          : 'Canvas connection failed.',
+          : 'Calendar feed backup connection failed.',
       );
     }
   }
@@ -1416,13 +1456,18 @@ export default function App() {
         <ConnectCanvasScreen
           studentName={displayStudentName}
           canvasDomain={canvasDomain}
+          canvasApiAccessKey={canvasApiAccessKey}
           calendarFeedUrl={calendarFeedUrl}
+          showBackupOptions={shouldShowCanvasBackupOptions}
           syncState={syncState}
           syncMessage={syncMessage}
           onCanvasDomainChange={setCanvasDomain}
+          onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
+          onToggleBackupOptions={() => setShowCanvasBackupOptions((current) => !current)}
           onBack={() => setScreen('onboarding')}
-          onConnect={handleCanvasConnect}
+          onConnectApi={handleCanvasApiConnect}
+          onConnectCalendarBackup={handleCalendarBackupConnect}
           onStartManualMode={handleStartManualMode}
         />
       </SafeAreaView>
@@ -1439,7 +1484,9 @@ export default function App() {
           accountEmail={authSession?.user.email ?? null}
           notificationsEnabled={notificationsEnabled}
           canvasDomain={canvasDomain}
+          canvasApiAccessKey={canvasApiAccessKey}
           calendarFeedUrl={calendarFeedUrl}
+          showBackupOptions={shouldShowCanvasBackupOptions}
           calendarConnectionMode={calendarConnectionMode}
           syncFreshness={snapshot.meta.syncFreshness}
           lastSyncAt={lastSyncAt}
@@ -1455,7 +1502,11 @@ export default function App() {
           passwordResetBusy={passwordResetBusy}
           passwordResetMessage={passwordResetMessage}
           passwordResetTone={passwordResetTone}
+          onCanvasDomainChange={setCanvasDomain}
+          onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
+          onConnectApi={handleCanvasApiConnect}
+          onToggleBackupOptions={() => setShowCanvasBackupOptions((current) => !current)}
           onManualDraftChange={handleManualDraftChange}
           onAddManualAssignment={handleAddManualAssignment}
           onDeleteManualAssignment={handleDeleteManualAssignment}
@@ -1895,24 +1946,34 @@ function LoadingScreen({ message }: { message: string }) {
 function ConnectCanvasScreen({
   studentName,
   canvasDomain,
+  canvasApiAccessKey,
   calendarFeedUrl,
+  showBackupOptions,
   syncState,
   syncMessage,
   onCanvasDomainChange,
+  onCanvasApiAccessKeyChange,
   onCalendarFeedUrlChange,
+  onToggleBackupOptions,
   onBack,
-  onConnect,
+  onConnectApi,
+  onConnectCalendarBackup,
   onStartManualMode,
 }: {
   studentName: string;
   canvasDomain: string;
+  canvasApiAccessKey: string;
   calendarFeedUrl: string;
+  showBackupOptions: boolean;
   syncState: SyncState;
   syncMessage: string;
   onCanvasDomainChange: (value: string) => void;
+  onCanvasApiAccessKeyChange: (value: string) => void;
   onCalendarFeedUrlChange: (value: string) => void;
+  onToggleBackupOptions: () => void;
   onBack: () => void;
-  onConnect: () => void;
+  onConnectApi: () => void;
+  onConnectCalendarBackup: () => void;
   onStartManualMode: () => void;
 }) {
   const isBusy = syncState === 'connecting' || syncState === 'syncing';
@@ -1926,26 +1987,15 @@ function ConnectCanvasScreen({
 
       <View style={styles.heroCard}>
         <Text style={styles.eyebrow}>CONNECT CANVAS</Text>
-        <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s connect your Canvas calendar.</Text>
+        <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s connect Canvas the strongest way first.</Text>
         <Text style={styles.heroBody}>
-          Study Planner uses the strongest Canvas lane your school allows: full Canvas
-          API when available, calendar feed for most students, and paste or manual
-          confirmation when Canvas leaves gaps.
+          Study Planner prefers direct Canvas API access because it keeps due dates,
+          submission state, and your top 3 closest to real Canvas data. We only fall
+          back to calendar feed, paste import, or manual mode when your school blocks
+          API access.
         </Text>
 
-        <Text style={styles.inputLabel}>Canvas calendar feed URL</Text>
-        <TextInput
-          value={calendarFeedUrl}
-          onChangeText={onCalendarFeedUrlChange}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
-          placeholderTextColor="#8C7A69"
-          style={styles.input}
-          editable={!isBusy}
-        />
-
-        <Text style={styles.inputLabel}>Canvas domain (optional)</Text>
+        <Text style={styles.inputLabel}>Canvas domain</Text>
         <TextInput
           value={canvasDomain}
           onChangeText={onCanvasDomainChange}
@@ -1957,22 +2007,35 @@ function ConnectCanvasScreen({
           editable={!isBusy}
         />
 
+        <Text style={styles.inputLabel}>Canvas API access key</Text>
+        <TextInput
+          value={canvasApiAccessKey}
+          onChangeText={onCanvasApiAccessKeyChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          textContentType="password"
+          placeholder="Paste your Canvas access token"
+          placeholderTextColor="#8C7A69"
+          style={styles.input}
+          editable={!isBusy}
+        />
+
         <View style={styles.lowStressCard}>
-          <Text style={styles.lowStressTitle}>What happens next</Text>
+          <Text style={styles.lowStressTitle}>How students usually get this</Text>
           <Text style={styles.lowStressBody}>
-            1. Paste your Canvas calendar feed URL. 2. Study Planner uses the hosted
-            feed sync when it can, or direct device mode if that keeps you moving.
-            3. If your school later allows the full Canvas API, the domain field is
-            ready for a higher-confidence connection.
+            If your school allows personal Canvas tokens, look in Canvas under
+            Account, Settings, then Approved Integrations or New Access Token. Some
+            schools lock this down, which is exactly why the backup methods are here.
           </Text>
         </View>
 
         <View style={styles.lowStressCard}>
-          <Text style={styles.lowStressTitle}>No feed yet?</Text>
+          <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
-            You can still use Study Planner right now by pasting assignment text or
-            entering assignments manually. That keeps the top 3, reminders, and calm
-            dashboard available even when Canvas access is blocked.
+            1. Paste your domain and API access key. 2. Study Planner validates the
+            key and syncs your real Canvas classes. 3. Your dashboard runs on the
+            highest-confidence Canvas lane right away.
           </Text>
         </View>
 
@@ -1991,39 +2054,91 @@ function ConnectCanvasScreen({
 
         <Pressable
           style={[styles.primaryButton, isBusy && styles.primaryButtonDisabled]}
-          onPress={onConnect}
+          onPress={onConnectApi}
           disabled={isBusy}
         >
           <Text style={styles.primaryButtonText}>
             {syncState === 'connecting'
-              ? 'Checking calendar feed...'
+              ? 'Checking Canvas API access...'
               : syncState === 'syncing'
                 ? 'Syncing classes...'
-                : 'Connect Canvas calendar'}
+                : 'Connect Canvas API'}
           </Text>
         </Pressable>
 
-        <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
-          <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
+        <Pressable style={styles.inlineTextButton} onPress={onToggleBackupOptions}>
+          <Text style={styles.inlineTextButtonText}>
+            {showBackupOptions
+              ? 'Hide backup connection options'
+              : "I can't get a Canvas API access key"}
+          </Text>
         </Pressable>
+
+        {showBackupOptions ? (
+          <>
+            <View style={styles.settingDivider} />
+
+            <View style={styles.settingRowStack}>
+              <Text style={styles.settingTitle}>Backup 1: Canvas calendar feed</Text>
+              <Text style={styles.settingDetail}>
+                Best fallback when your school blocks API tokens. Due dates stay fairly
+                strong, but submission state still needs your confirmation.
+              </Text>
+              <TextInput
+                value={calendarFeedUrl}
+                onChangeText={onCalendarFeedUrlChange}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
+                placeholderTextColor="#8C7A69"
+                style={styles.input}
+                editable={!isBusy}
+              />
+              <Pressable
+                style={[styles.secondaryButtonWide, isBusy && styles.primaryButtonDisabled]}
+                onPress={onConnectCalendarBackup}
+                disabled={isBusy}
+              >
+                <Text style={styles.secondaryButtonText}>Use calendar feed backup</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.settingDivider} />
+
+            <View style={styles.settingRowStack}>
+              <Text style={styles.settingTitle}>Backup 2: Paste or manual mode</Text>
+              <Text style={styles.settingDetail}>
+                If Canvas blocks everything, you can still keep the top 3 alive with
+                pasted assignments or manual entry.
+              </Text>
+              <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
+                <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
       </View>
 
-      <SectionTitle
-        kicker="Canvas tutorial"
-        title="How to get the calendar feed link"
-      />
-
-      <View style={styles.tutorialList}>
-        {CANVAS_LINK_TUTORIAL_STEPS.map((step, index) => (
-          <CanvasTutorialCard
-            key={step.label}
-            number={index + 1}
-            label={step.label}
-            detail={step.detail}
-            imageSource={step.image}
+      {showBackupOptions ? (
+        <>
+          <SectionTitle
+            kicker="Calendar backup tutorial"
+            title="How to get the calendar feed link"
           />
-        ))}
-      </View>
+
+          <View style={styles.tutorialList}>
+            {CANVAS_LINK_TUTORIAL_STEPS.map((step, index) => (
+              <CanvasTutorialCard
+                key={step.label}
+                number={index + 1}
+                label={step.label}
+                detail={step.detail}
+                imageSource={step.image}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
     </ScrollView>
   );
 }
@@ -2684,7 +2799,9 @@ function SettingsScreen({
   accountEmail,
   notificationsEnabled,
   canvasDomain,
+  canvasApiAccessKey,
   calendarFeedUrl,
+  showBackupOptions,
   calendarConnectionMode,
   syncFreshness,
   lastSyncAt,
@@ -2700,7 +2817,11 @@ function SettingsScreen({
   passwordResetBusy,
   passwordResetMessage,
   passwordResetTone,
+  onCanvasDomainChange,
+  onCanvasApiAccessKeyChange,
   onCalendarFeedUrlChange,
+  onConnectApi,
+  onToggleBackupOptions,
   onManualDraftChange,
   onAddManualAssignment,
   onDeleteManualAssignment,
@@ -2717,7 +2838,9 @@ function SettingsScreen({
   accountEmail: string | null;
   notificationsEnabled: boolean;
   canvasDomain: string;
+  canvasApiAccessKey: string;
   calendarFeedUrl: string;
+  showBackupOptions: boolean;
   calendarConnectionMode: CalendarConnectionMode;
   syncFreshness: ReturnType<typeof createStudyPlannerSnapshot>['meta']['syncFreshness'];
   lastSyncAt: string | null;
@@ -2733,7 +2856,11 @@ function SettingsScreen({
   passwordResetBusy: boolean;
   passwordResetMessage: string;
   passwordResetTone: 'info' | 'warning' | 'success';
+  onCanvasDomainChange: (value: string) => void;
+  onCanvasApiAccessKeyChange: (value: string) => void;
   onCalendarFeedUrlChange: (value: string) => void;
+  onConnectApi: () => void;
+  onToggleBackupOptions: () => void;
   onManualDraftChange: <K extends keyof ManualAssignmentDraft>(
     key: K,
     value: ManualAssignmentDraft[K],
@@ -2824,7 +2951,9 @@ function SettingsScreen({
         <View style={styles.settingRowStack}>
           <Text style={styles.settingTitle}>Canvas source</Text>
           <Text style={styles.settingDetail}>
-            {dataMode === 'manual'
+            {dataMode === 'live'
+              ? 'Canvas API access connected'
+              : dataMode === 'manual'
               ? 'Manual planner mode is active'
               : calendarFeedUrl
               ? calendarConnectionMode === 'direct'
@@ -2841,147 +2970,201 @@ function SettingsScreen({
         <View style={styles.settingDivider} />
 
         <View style={styles.settingRowStack}>
+          <Text style={styles.settingTitle}>Preferred Canvas API integration</Text>
+          <Text style={styles.settingDetail}>
+            {dataMode === 'live'
+              ? 'This is the strongest lane. Replace the key only when you need to refresh or rotate it.'
+              : 'Paste your Canvas domain and API access key to move this account onto the highest-confidence sync path.'}
+          </Text>
+          <TextInput
+            value={canvasDomain}
+            onChangeText={onCanvasDomainChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="school.instructure.com"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+          />
+          <TextInput
+            value={canvasApiAccessKey}
+            onChangeText={onCanvasApiAccessKeyChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            textContentType="password"
+            placeholder="Paste your Canvas access token"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+          />
+          <View style={styles.actionRow}>
+            <Pressable style={styles.primaryButtonInline} onPress={onConnectApi}>
+              <Text style={styles.primaryButtonText}>
+                {dataMode === 'live' ? 'Reconnect Canvas API' : 'Connect Canvas API'}
+              </Text>
+            </Pressable>
+          </View>
+          <Pressable style={styles.inlineTextButton} onPress={onToggleBackupOptions}>
+            <Text style={styles.inlineTextButtonText}>
+              {showBackupOptions ? 'Hide backup connection options' : 'Show backup connection options'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        {showBackupOptions ? (
+          <>
+            <View style={styles.settingRowStack}>
+              <Text style={styles.settingTitle}>Backup: Calendar feed integration</Text>
+              <Text style={styles.settingDetail}>
+                {hasCalendarConfig(calendarFeedUrl)
+                  ? 'Calendar feed found. The app can load upcoming Canvas events.'
+                  : 'Paste a Canvas calendar feed URL here or set a default in .env.'}
+              </Text>
+              <TextInput
+                value={calendarFeedUrl}
+                onChangeText={onCalendarFeedUrlChange}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
+                placeholderTextColor="#8C7A69"
+                style={styles.input}
+              />
+              <Text style={styles.settingDetail}>
+                {calendarState === 'ready'
+                  ? `${calendarEvents.length} calendar items loaded`
+                  : hasBackendConfig() && calendarFeedUrl
+                    ? 'Calendar feed saved in Supabase. Connect or refresh to sync new items.'
+                    : calendarMessage || 'No calendar feed loaded yet'}
+              </Text>
+              <Text style={styles.settingDetail}>
+                Deep links stay available when the Canvas feed includes assignment URLs. Feed dates
+                are usually strong, but submission state still needs your confirmation.
+              </Text>
+            </View>
+
+            <View style={styles.settingDivider} />
+
+            <View style={styles.settingRowStack}>
+              <Text style={styles.settingTitle}>Backup: Paste from Canvas</Text>
+              <Text style={styles.settingDetail}>
+                Paste assignment details from a Canvas page, to-do list, or copied assignment text.
+                Study Planner will turn that into low-confidence fallback assignments you can confirm.
+              </Text>
+              <TextInput
+                value={pasteImportText}
+                onChangeText={onPasteImportTextChange}
+                placeholder={'Paste Canvas assignment text here\\n\\nExample:\\nEssay draft [English]\\nDue Apr 24 at 11:59 PM\\n25 points'}
+                placeholderTextColor="#8C7A69"
+                style={[styles.input, styles.multilineInput]}
+                multiline
+                textAlignVertical="top"
+              />
+              <View style={styles.actionRow}>
+                <Pressable style={styles.primaryButtonInline} onPress={onPasteImport}>
+                  <Text style={styles.primaryButtonText}>Import pasted assignments</Text>
+                </Pressable>
+              </View>
+              {pasteImportMessage ? <Text style={styles.settingDetail}>{pasteImportMessage}</Text> : null}
+            </View>
+
+            <View style={styles.settingDivider} />
+
+            <View style={styles.settingRowStack}>
+              <Text style={styles.settingTitle}>Backup: Manual planner fallback</Text>
+              <Text style={styles.settingDetail}>
+                Add assignments by hand when Canvas is blocked. The same recommendation
+                engine still powers your top 3 and reminders, but these stay clearly low-confidence.
+              </Text>
+
+              <TextInput
+                value={manualDraft.courseName}
+                onChangeText={(value) => onManualDraftChange('courseName', value)}
+                placeholder="Class name"
+                placeholderTextColor="#8C7A69"
+                style={styles.input}
+              />
+              <TextInput
+                value={manualDraft.title}
+                onChangeText={(value) => onManualDraftChange('title', value)}
+                placeholder="Assignment title"
+                placeholderTextColor="#8C7A69"
+                style={styles.input}
+              />
+              <TextInput
+                value={manualDraft.dueAtInput}
+                onChangeText={(value) => onManualDraftChange('dueAtInput', value)}
+                placeholder="Due date like 2026-04-10 18:00"
+                placeholderTextColor="#8C7A69"
+                style={styles.input}
+              />
+              <TextInput
+                value={manualDraft.pointsPossibleInput}
+                onChangeText={(value) => onManualDraftChange('pointsPossibleInput', value)}
+                placeholder="Points possible (optional)"
+                placeholderTextColor="#8C7A69"
+                style={styles.input}
+                keyboardType="numeric"
+              />
+
+              <View style={styles.actionRow}>
+                <Pressable style={styles.primaryButtonInline} onPress={onAddManualAssignment}>
+                  <Text style={styles.primaryButtonText}>Add manual assignment</Text>
+                </Pressable>
+                <Pressable style={styles.secondaryButtonWide} onPress={onStartManualMode}>
+                  <Text style={styles.secondaryButtonText}>Use manual mode</Text>
+                </Pressable>
+              </View>
+
+              {manualMessage ? <Text style={styles.settingDetail}>{manualMessage}</Text> : null}
+
+              {manualAssignments.length > 0 ? (
+                <View style={styles.manualAssignmentList}>
+                  {manualAssignments.map((assignment) => (
+                      <View key={assignment.assignmentId} style={styles.manualAssignmentRow}>
+                        <View style={styles.settingCopy}>
+                          <Text style={styles.settingTitle}>{assignment.title}</Text>
+                          <Text style={styles.settingDetail}>
+                            {assignment.courseName} | {formatCalendarTime(assignment.dueAt)}
+                          </Text>
+                          <Text style={styles.settingDetail}>
+                            {describeAssignmentSource(getAssignmentSourceType(assignment))} |{' '}
+                            {describeConfidenceLevel(getAssignmentConfidenceLevel(assignment))}
+                          </Text>
+                        </View>
+                      <Pressable
+                        style={styles.secondaryButtonTight}
+                        onPress={() => onDeleteManualAssignment(assignment.assignmentId)}
+                      >
+                        <Text style={styles.secondaryButtonText}>Delete</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.settingDetail}>
+                  No manual assignments yet. Add one above to activate the fallback flow.
+                </Text>
+              )}
+            </View>
+          </>
+        ) : (
+          <View style={styles.settingRowStack}>
+            <Text style={styles.settingTitle}>Backup options are tucked away</Text>
+            <Text style={styles.settingDetail}>
+              Keep the API lane as your default. If your school blocks API access or you want a
+              secondary path, reveal calendar feed, paste import, and manual entry here.
+            </Text>
+          </View>
+        )}
+        <View style={styles.settingDivider} />
+
+        <View style={styles.settingRowStack}>
           <Text style={styles.settingTitle}>Sync freshness</Text>
           <Text style={styles.settingDetail}>{describeFreshness(syncFreshness)}</Text>
           <Text style={styles.settingDetail}>
             {lastSyncAt ? `Last sync: ${formatTimestamp(lastSyncAt)}` : 'No sync yet'}
           </Text>
-        </View>
-
-        <View style={styles.settingDivider} />
-
-        <View style={styles.settingRowStack}>
-          <Text style={styles.settingTitle}>Calendar feed integration</Text>
-          <Text style={styles.settingDetail}>
-            {hasCalendarConfig(calendarFeedUrl)
-              ? 'Calendar feed found. The app can load upcoming Canvas events.'
-              : 'Paste a Canvas calendar feed URL here or set a default in .env.'}
-          </Text>
-          <TextInput
-            value={calendarFeedUrl}
-            onChangeText={onCalendarFeedUrlChange}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
-            placeholderTextColor="#8C7A69"
-            style={styles.input}
-          />
-          <Text style={styles.settingDetail}>
-            {calendarState === 'ready'
-              ? `${calendarEvents.length} calendar items loaded`
-              : hasBackendConfig() && calendarFeedUrl
-                ? 'Calendar feed saved in Supabase. Connect or refresh to sync new items.'
-                : calendarMessage || 'No calendar feed loaded yet'}
-          </Text>
-          <Text style={styles.settingDetail}>
-            Deep links stay available when the Canvas feed includes assignment URLs. Feed dates
-            are usually strong, but submission state still needs your confirmation.
-          </Text>
-        </View>
-
-        <View style={styles.settingDivider} />
-
-        <View style={styles.settingRowStack}>
-          <Text style={styles.settingTitle}>Paste from Canvas</Text>
-          <Text style={styles.settingDetail}>
-            Paste assignment details from a Canvas page, to-do list, or copied assignment text.
-            Study Planner will turn that into low-confidence fallback assignments you can confirm.
-          </Text>
-          <TextInput
-            value={pasteImportText}
-            onChangeText={onPasteImportTextChange}
-            placeholder={'Paste Canvas assignment text here\\n\\nExample:\\nEssay draft [English]\\nDue Apr 24 at 11:59 PM\\n25 points'}
-            placeholderTextColor="#8C7A69"
-            style={[styles.input, styles.multilineInput]}
-            multiline
-            textAlignVertical="top"
-          />
-          <View style={styles.actionRow}>
-            <Pressable style={styles.primaryButtonInline} onPress={onPasteImport}>
-              <Text style={styles.primaryButtonText}>Import pasted assignments</Text>
-            </Pressable>
-          </View>
-          {pasteImportMessage ? <Text style={styles.settingDetail}>{pasteImportMessage}</Text> : null}
-        </View>
-
-        <View style={styles.settingDivider} />
-
-        <View style={styles.settingRowStack}>
-          <Text style={styles.settingTitle}>Manual planner fallback</Text>
-          <Text style={styles.settingDetail}>
-            Add assignments by hand when Canvas is blocked. The same recommendation
-            engine still powers your top 3 and reminders, but these stay clearly low-confidence.
-          </Text>
-
-          <TextInput
-            value={manualDraft.courseName}
-            onChangeText={(value) => onManualDraftChange('courseName', value)}
-            placeholder="Class name"
-            placeholderTextColor="#8C7A69"
-            style={styles.input}
-          />
-          <TextInput
-            value={manualDraft.title}
-            onChangeText={(value) => onManualDraftChange('title', value)}
-            placeholder="Assignment title"
-            placeholderTextColor="#8C7A69"
-            style={styles.input}
-          />
-          <TextInput
-            value={manualDraft.dueAtInput}
-            onChangeText={(value) => onManualDraftChange('dueAtInput', value)}
-            placeholder="Due date like 2026-04-10 18:00"
-            placeholderTextColor="#8C7A69"
-            style={styles.input}
-          />
-          <TextInput
-            value={manualDraft.pointsPossibleInput}
-            onChangeText={(value) => onManualDraftChange('pointsPossibleInput', value)}
-            placeholder="Points possible (optional)"
-            placeholderTextColor="#8C7A69"
-            style={styles.input}
-            keyboardType="numeric"
-          />
-
-          <View style={styles.actionRow}>
-            <Pressable style={styles.primaryButtonInline} onPress={onAddManualAssignment}>
-              <Text style={styles.primaryButtonText}>Add manual assignment</Text>
-            </Pressable>
-            <Pressable style={styles.secondaryButtonWide} onPress={onStartManualMode}>
-              <Text style={styles.secondaryButtonText}>Use manual mode</Text>
-            </Pressable>
-          </View>
-
-          {manualMessage ? <Text style={styles.settingDetail}>{manualMessage}</Text> : null}
-
-          {manualAssignments.length > 0 ? (
-            <View style={styles.manualAssignmentList}>
-              {manualAssignments.map((assignment) => (
-                  <View key={assignment.assignmentId} style={styles.manualAssignmentRow}>
-                    <View style={styles.settingCopy}>
-                      <Text style={styles.settingTitle}>{assignment.title}</Text>
-                      <Text style={styles.settingDetail}>
-                        {assignment.courseName} | {formatCalendarTime(assignment.dueAt)}
-                      </Text>
-                      <Text style={styles.settingDetail}>
-                        {describeAssignmentSource(getAssignmentSourceType(assignment))} |{' '}
-                        {describeConfidenceLevel(getAssignmentConfidenceLevel(assignment))}
-                      </Text>
-                    </View>
-                  <Pressable
-                    style={styles.secondaryButtonTight}
-                    onPress={() => onDeleteManualAssignment(assignment.assignmentId)}
-                  >
-                    <Text style={styles.secondaryButtonText}>Delete</Text>
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={styles.settingDetail}>
-              No manual assignments yet. Add one above to activate the fallback flow.
-            </Text>
-          )}
         </View>
       </View>
 
@@ -3638,7 +3821,7 @@ function getAssignmentConfidenceLevel(task: Pick<StudyPlannerAssignment, 'confid
 function describeAssignmentSource(sourceType: StudyPlannerAssignment['sourceType']) {
   switch (sourceType) {
     case 'canvas_api':
-      return 'Full Canvas sync';
+      return 'Canvas API sync';
     case 'calendar_feed':
       return 'Canvas calendar feed';
     case 'paste_import':
@@ -3665,7 +3848,7 @@ function describeConfidenceLevel(level: StudyPlannerAssignment['confidenceLevel'
 
 function describeModeSource(dataMode: DataMode, calendarConnectionMode: CalendarConnectionMode) {
   if (dataMode === 'live') {
-    return 'Full Canvas sync';
+    return 'Canvas API sync';
   }
 
   if (dataMode === 'calendar') {
@@ -3683,7 +3866,7 @@ function describeModeSource(dataMode: DataMode, calendarConnectionMode: Calendar
 
 function describeModeConfidence(dataMode: DataMode, calendarConnectionMode: CalendarConnectionMode) {
   if (dataMode === 'live') {
-    return 'High confidence when sync is fresh';
+    return 'Highest confidence | due dates and submission state come from Canvas';
   }
 
   if (dataMode === 'calendar') {

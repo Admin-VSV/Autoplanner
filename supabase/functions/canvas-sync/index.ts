@@ -19,8 +19,6 @@ Deno.serve(async (request) => {
     const supabaseUrl = requireEnv(env.supabaseUrl, "SUPABASE_URL");
     const supabaseAnonKey = requireEnv(env.supabaseAnonKey, "SUPABASE_ANON_KEY");
     const supabaseServiceRoleKey = requireEnv(env.supabaseServiceRoleKey, "SUPABASE_SERVICE_ROLE_KEY");
-    requireEnv(env.canvasClientId, "CANVAS_CLIENT_ID");
-    requireEnv(env.canvasClientSecret, "CANVAS_CLIENT_SECRET");
 
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: {
