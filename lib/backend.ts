@@ -72,6 +72,11 @@ export type CalendarBackendSnapshot = {
   feedUrl: string | null;
 };
 
+export type StudentProfile = {
+  displayName: string | null;
+  email: string | null;
+};
+
 function getSupabaseUrl() {
   return process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
 }
@@ -311,6 +316,56 @@ export async function updateStudentPassword(nextPassword: string) {
   }
 }
 
+export async function loadStudentProfile(): Promise<StudentProfile> {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+  const { data, error } = await client
+    .from('profiles')
+    .select('display_name')
+    .eq('user_id', session.user.id)
+    .maybeSingle<ProfileRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return {
+    displayName:
+      data?.display_name
+      ?? session.user.user_metadata?.display_name
+      ?? session.user.user_metadata?.full_name
+      ?? null,
+    email: session.user.email ?? null,
+  };
+}
+
+export async function updateStudentDisplayName(nextDisplayName: string) {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+  const trimmedDisplayName = nextDisplayName.trim();
+  const { error } = await client
+    .from('profiles')
+    .upsert({
+      user_id: session.user.id,
+      display_name: trimmedDisplayName || null,
+    });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateStudentEmail(nextEmail: string) {
+  const client = getBackendClient();
+  const { error } = await client.auth.updateUser({
+    email: nextEmail.trim().toLowerCase(),
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
 export async function createSessionFromAuthRedirectUrl(url: string) {
   const client = getBackendClient();
   const params = getAuthRedirectParams(url);
@@ -396,20 +451,6 @@ export async function saveStudentProfileName(displayName: string) {
   }
 
   return data.display_name ?? '';
-}
-
-export async function updateStudentEmail(email: string) {
-  const client = getBackendClient();
-  const nextEmail = email.trim().toLowerCase();
-  const { data, error } = await client.auth.updateUser({
-    email: nextEmail,
-  });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return data.user.email ?? nextEmail;
 }
 
 export function hasPasswordRecoveryLink() {
