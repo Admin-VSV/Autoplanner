@@ -2,7 +2,7 @@
   "expo": {
     "name": "studyplanner",
     "slug": "studyplanner",
-    "scheme": "studypilot",
+    "scheme": "studyplanner",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -18,10 +18,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.studypilot.app"
+      "bundleIdentifier": "com.sanjivs.studyplanner"
     },
     "android": {
-      "package": "com.studypilot.app",
+      "package": "com.sanjivs.studyplanner",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"

@@ -24,7 +24,7 @@ WebBrowser.maybeCompleteAuthSession();
 const DEFAULT_SUPABASE_URL = 'https://ywnnxsfztmjmpyauzlry.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3bm54c2Z6dG1qbXB5YXV6bHJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjU5NjMsImV4cCI6MjA5MTAwMTk2M30.a63zuz0Yvo6z52hXQb8h73lUpSu_n8k0RyDyXuJyELk';
-const DEFAULT_NATIVE_AUTH_REDIRECT_URL = 'studypilot://auth/callback';
+const DEFAULT_NATIVE_AUTH_REDIRECT_URL = 'studyplanner://auth/callback';
 
 type CalendarConnectionRow = {
   feed_url: string;

@@ -24,7 +24,7 @@ enabled = true
 site_url = "http://localhost:3000"
 additional_redirect_urls = [
   "exp://127.0.0.1:19000",
-  "studypilot://auth/callback",
+  "studyplanner://auth/callback",
   "http://localhost:8081",
   "http://localhost:8082",
   "http://localhost:8083",
