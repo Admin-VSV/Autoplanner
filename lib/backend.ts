@@ -206,8 +206,8 @@ export async function signInWithSocialProvider(
     provider,
     options: {
       redirectTo,
-      scopes: provider === 'azure' ? 'email' : undefined,
-      queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
+      scopes: getSocialProviderScopes(provider),
+      queryParams: getSocialProviderQueryParams(provider),
       skipBrowserRedirect: true,
     },
   });
@@ -220,42 +220,35 @@ export async function signInWithSocialProvider(
     throw new Error(`${providerLabel} sign-in could not start right now.`);
   }
 
-  if (Platform.OS === 'web') {
-    if (typeof window === 'undefined') {
-      throw new Error(`${providerLabel} sign-in could not open in this environment.`);
-    }
+  return completeOAuthBrowserSession(data.url, redirectTo, `${providerLabel} sign-in`);
+}
 
-    window.location.assign(data.url);
-    return null;
+export async function linkStudentSocialProvider(
+  provider: SocialAuthProvider,
+): Promise<Session | null> {
+  const client = getBackendClient();
+  const providerLabel = SOCIAL_PROVIDER_LABELS[provider];
+  const redirectTo = getSocialAuthRedirectUrl();
+
+  const { data, error } = await client.auth.linkIdentity({
+    provider,
+    options: {
+      redirectTo,
+      scopes: getSocialProviderScopes(provider),
+      queryParams: getSocialProviderQueryParams(provider),
+      skipBrowserRedirect: true,
+    },
+  });
+
+  if (error) {
+    throw new Error(normalizeLinkedIdentityError(error.message, providerLabel));
   }
 
-  const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-
-  if (authResult.type !== 'success') {
-    throw new Error(`${providerLabel} sign-in was canceled before it completed.`);
+  if (!data?.url) {
+    throw new Error(`${providerLabel} setup could not start right now.`);
   }
 
-  const callbackUrl = new URL(authResult.url);
-  const code = callbackUrl.searchParams.get('code');
-  const oauthError =
-    callbackUrl.searchParams.get('error_description') ??
-    callbackUrl.searchParams.get('error');
-
-  if (oauthError) {
-    throw new Error(oauthError);
-  }
-
-  if (!code) {
-    throw new Error(`${providerLabel} sign-in returned without an auth code.`);
-  }
-
-  const exchange = await client.auth.exchangeCodeForSession(code);
-
-  if (exchange.error || !exchange.data.session) {
-    throw new Error(exchange.error?.message ?? `${providerLabel} sign-in could not finish.`);
-  }
-
-  return exchange.data.session;
+  return completeOAuthBrowserSession(data.url, redirectTo, `${providerLabel} setup`);
 }
 
 export async function signOutStudent() {
@@ -316,6 +309,38 @@ export async function updateStudentPassword(nextPassword: string) {
   }
 }
 
+export async function changeStudentPassword(
+  currentPassword: string,
+  nextPassword: string,
+) {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+  const accountEmail = session.user.email?.trim().toLowerCase();
+
+  if (!accountEmail) {
+    throw new Error('Study Planner needs your account email before it can confirm a password change.');
+  }
+
+  const reauth = await client.auth.signInWithPassword({
+    email: accountEmail,
+    password: currentPassword,
+  });
+
+  if (reauth.error || !reauth.data.session) {
+    throw new Error('Your current password does not match this Study Planner account.');
+  }
+
+  const { error } = await client.auth.updateUser({
+    password: nextPassword,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return reauth.data.session;
+}
+
 export async function loadStudentProfile(): Promise<StudentProfile> {
   const client = getBackendClient();
   const session = await requireStudentSession();
@@ -357,9 +382,10 @@ export async function updateStudentDisplayName(nextDisplayName: string) {
 
 export async function updateStudentEmail(nextEmail: string) {
   const client = getBackendClient();
+  const redirectTo = getEmailConfirmationRedirectUrl();
   const { error } = await client.auth.updateUser({
     email: nextEmail.trim().toLowerCase(),
-  });
+  }, redirectTo ? { emailRedirectTo: redirectTo } : undefined);
 
   if (error) {
     throw new Error(error.message);
@@ -701,7 +727,17 @@ export async function refreshCanvasSync() {
 }
 
 function getSocialAuthRedirectUrl() {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  const configuredRedirect = process.env.EXPO_PUBLIC_SOCIAL_AUTH_REDIRECT_URL?.trim();
+
+  if (configuredRedirect) {
+    return configuredRedirect;
+  }
+
+  if (
+    Platform.OS === 'web'
+    && typeof window !== 'undefined'
+    && !isLocalDevelopmentHost(window.location.hostname)
+  ) {
     return `${window.location.origin}${window.location.pathname}`;
   }
 
@@ -824,6 +860,81 @@ function isConfirmedEmailUser(user: User | null | undefined) {
 function getNativeAuthRedirectUrl() {
   return process.env.EXPO_PUBLIC_NATIVE_AUTH_REDIRECT_URL?.trim()
     || DEFAULT_NATIVE_AUTH_REDIRECT_URL;
+}
+
+function getSocialProviderScopes(provider: SocialAuthProvider) {
+  return provider === 'azure' ? 'email' : undefined;
+}
+
+function getSocialProviderQueryParams(provider: SocialAuthProvider) {
+  return provider === 'google' ? { prompt: 'select_account' } : undefined;
+}
+
+function isLocalDevelopmentHost(hostname: string) {
+  return hostname === 'localhost' || hostname === '127.0.0.1';
+}
+
+function normalizeLinkedIdentityError(message: string, providerLabel: string) {
+  const normalizedMessage = message.toLowerCase();
+
+  if (normalizedMessage.includes('manual linking')) {
+    return `Supabase needs manual identity linking enabled before ${providerLabel} can be added from Settings.`;
+  }
+
+  if (normalizedMessage.includes('already')) {
+    return `${providerLabel} is already connected to this Study Planner account.`;
+  }
+
+  if (normalizedMessage.includes('provider') && normalizedMessage.includes('disabled')) {
+    return `${providerLabel} sign-in is not enabled in Supabase yet.`;
+  }
+
+  return message;
+}
+
+async function completeOAuthBrowserSession(
+  authUrl: string,
+  redirectTo: string,
+  actionLabel: string,
+): Promise<Session | null> {
+  const client = getBackendClient();
+
+  if (Platform.OS === 'web') {
+    if (typeof window === 'undefined') {
+      throw new Error(`${actionLabel} could not open in this environment.`);
+    }
+
+    window.location.assign(authUrl);
+    return null;
+  }
+
+  const authResult = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo);
+
+  if (authResult.type !== 'success') {
+    throw new Error(`${actionLabel} was canceled before it completed.`);
+  }
+
+  const callbackUrl = new URL(authResult.url);
+  const code = callbackUrl.searchParams.get('code');
+  const oauthError =
+    callbackUrl.searchParams.get('error_description') ??
+    callbackUrl.searchParams.get('error');
+
+  if (oauthError) {
+    throw new Error(oauthError);
+  }
+
+  if (!code) {
+    throw new Error(`${actionLabel} returned without an auth code.`);
+  }
+
+  const exchange = await client.auth.exchangeCodeForSession(code);
+
+  if (exchange.error || !exchange.data.session) {
+    throw new Error(exchange.error?.message ?? `${actionLabel} could not finish.`);
+  }
+
+  return exchange.data.session;
 }
 
 function getAuthRedirectParams(url: string) {

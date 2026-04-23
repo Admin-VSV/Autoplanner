@@ -23,6 +23,7 @@ import {
   recentReminderHistory,
 } from './studyplanner/fixtures';
 import {
+  changeStudentPassword,
   clearAuthRedirectState,
   createSessionFromAuthRedirectUrl,
   connectCanvasWithAccessKeyAndSync,
@@ -41,6 +42,7 @@ import {
   saveCalendarFeedAndSync,
   saveStudentProfileName,
   sendPasswordResetEmail,
+  linkStudentSocialProvider,
   signInWithSocialProvider,
   signInStudent,
   signOutStudent,
@@ -285,11 +287,25 @@ export default function App() {
   const [accountMessageTone, setAccountMessageTone] = useState<'info' | 'warning' | 'success'>(
     'info',
   );
+  const [passwordChangeCurrentInput, setPasswordChangeCurrentInput] = useState('');
+  const [passwordChangeNextInput, setPasswordChangeNextInput] = useState('');
+  const [passwordChangeConfirmInput, setPasswordChangeConfirmInput] = useState('');
+  const [passwordChangeBusy, setPasswordChangeBusy] = useState(false);
+  const [passwordChangeMessage, setPasswordChangeMessage] = useState('');
+  const [passwordChangeTone, setPasswordChangeTone] = useState<'info' | 'warning' | 'success'>(
+    'info',
+  );
   const [passwordResetBusy, setPasswordResetBusy] = useState(false);
   const [passwordResetMessage, setPasswordResetMessage] = useState('');
   const [passwordResetTone, setPasswordResetTone] = useState<'info' | 'warning' | 'success'>(
     'info',
   );
+  const [integrationBusyProvider, setIntegrationBusyProvider] =
+    useState<SocialAuthProvider | null>(null);
+  const [integrationMessage, setIntegrationMessage] = useState('');
+  const [integrationMessageTone, setIntegrationMessageTone] = useState<
+    'info' | 'warning' | 'success'
+  >('info');
   const [resetPasswordInput, setResetPasswordInput] = useState('');
   const [resetPasswordConfirmInput, setResetPasswordConfirmInput] = useState('');
   const [isPasswordRecoveryFlow, setIsPasswordRecoveryFlow] = useState(
@@ -333,9 +349,18 @@ export default function App() {
     setAccountBusy(false);
     setAccountMessage('');
     setAccountMessageTone('info');
+    setPasswordChangeCurrentInput('');
+    setPasswordChangeNextInput('');
+    setPasswordChangeConfirmInput('');
+    setPasswordChangeBusy(false);
+    setPasswordChangeMessage('');
+    setPasswordChangeTone('info');
     setPasswordResetBusy(false);
     setPasswordResetMessage('');
     setPasswordResetTone('info');
+    setIntegrationBusyProvider(null);
+    setIntegrationMessage('');
+    setIntegrationMessageTone('info');
     setResetPasswordInput('');
     setResetPasswordConfirmInput('');
     setIsPasswordRecoveryFlow(false);
@@ -371,6 +396,9 @@ export default function App() {
       ...(Array.isArray(authSession?.user.app_metadata?.providers)
         ? authSession?.user.app_metadata?.providers
         : []),
+      ...(Array.isArray(authSession?.user.identities)
+        ? authSession.user.identities.map((identity) => identity.provider)
+        : []),
       authSession?.user.app_metadata?.provider,
     ]
       .filter(Boolean)
@@ -393,6 +421,13 @@ export default function App() {
       ),
     );
   }, [authSession]);
+  const availableIntegrationProviders = useMemo(
+    () =>
+      ENABLED_SOCIAL_PROVIDERS.filter(
+        (provider) => !connectedIntegrations.includes(mapSocialProviderToIntegration(provider)),
+      ),
+    [connectedIntegrations],
+  );
   const activeAppTab: AppTabScreen =
     screen === 'settings'
       ? 'settings'
@@ -1138,7 +1173,7 @@ export default function App() {
       setAccountEmailInput(trimmedEmail);
       setAccountMessageTone('success');
       setAccountMessage(
-        `Email update requested for ${trimmedEmail}. Supabase may ask you to confirm it from your inbox.`,
+        `Email change requested for ${trimmedEmail}. Check that inbox for the confirmation link, and if Supabase asks for it, confirm from your current email too before the change goes live.`,
       );
     } catch (error) {
       setAccountMessageTone('warning');
@@ -1149,6 +1184,101 @@ export default function App() {
       );
     } finally {
       setAccountBusy(false);
+    }
+  }
+
+  async function handleChangePasswordFromSettings() {
+    const currentPassword = passwordChangeCurrentInput.trim();
+    const nextPassword = passwordChangeNextInput.trim();
+    const confirmPassword = passwordChangeConfirmInput.trim();
+
+    if (!hasBackendConfig() || !authSession) {
+      setPasswordChangeTone('warning');
+      setPasswordChangeMessage('Password changes need the Study Planner account backend.');
+      return;
+    }
+
+    if (!currentPassword) {
+      setPasswordChangeTone('warning');
+      setPasswordChangeMessage('Enter your current password first.');
+      return;
+    }
+
+    if (nextPassword.length < 8) {
+      setPasswordChangeTone('warning');
+      setPasswordChangeMessage('Use at least 8 characters for your new password.');
+      return;
+    }
+
+    if (currentPassword === nextPassword) {
+      setPasswordChangeTone('warning');
+      setPasswordChangeMessage('Choose a new password that is different from the current one.');
+      return;
+    }
+
+    if (nextPassword !== confirmPassword) {
+      setPasswordChangeTone('warning');
+      setPasswordChangeMessage('Your new passwords do not match yet.');
+      return;
+    }
+
+    try {
+      setPasswordChangeBusy(true);
+      setPasswordChangeTone('info');
+      setPasswordChangeMessage('');
+      const session = await changeStudentPassword(currentPassword, nextPassword);
+      setAuthSession(session);
+      setPasswordChangeCurrentInput('');
+      setPasswordChangeNextInput('');
+      setPasswordChangeConfirmInput('');
+      setPasswordChangeTone('success');
+      setPasswordChangeMessage('Your password is updated.');
+    } catch (error) {
+      setPasswordChangeTone('warning');
+      setPasswordChangeMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not update your password right now.',
+      );
+    } finally {
+      setPasswordChangeBusy(false);
+    }
+  }
+
+  async function handleLinkIntegration(provider: SocialAuthProvider) {
+    if (!hasBackendConfig() || !authSession) {
+      setIntegrationMessageTone('warning');
+      setIntegrationMessage('Connect sign-in providers after you sign in to your Study Planner account.');
+      return;
+    }
+
+    const connectedIntegration = mapSocialProviderToIntegration(provider);
+    if (connectedIntegrations.includes(connectedIntegration)) {
+      setIntegrationMessageTone('info');
+      setIntegrationMessage(`${describeSocialProvider(provider)} is already connected to this account.`);
+      return;
+    }
+
+    try {
+      setIntegrationBusyProvider(provider);
+      setIntegrationMessageTone('info');
+      setIntegrationMessage('');
+      const session = await linkStudentSocialProvider(provider);
+
+      if (session) {
+        setAuthSession(session);
+        setIntegrationMessageTone('success');
+        setIntegrationMessage(`${describeSocialProvider(provider)} is ready to use for future sign-ins.`);
+      }
+    } catch (error) {
+      setIntegrationMessageTone('warning');
+      setIntegrationMessage(
+        error instanceof Error
+          ? error.message
+          : `${describeSocialProvider(provider)} could not be added right now.`,
+      );
+    } finally {
+      setIntegrationBusyProvider(null);
     }
   }
 
@@ -2027,22 +2157,41 @@ export default function App() {
         accountMessage={accountMessage}
         accountMessageTone={accountMessageTone}
         connectedIntegrations={connectedIntegrations}
+        availableIntegrationProviders={availableIntegrationProviders}
         notificationsEnabled={notificationsEnabled}
         syncFreshness={snapshot.meta.syncFreshness}
         lastSyncAt={lastSyncAt}
+        passwordChangeCurrentInput={passwordChangeCurrentInput}
+        passwordChangeNextInput={passwordChangeNextInput}
+        passwordChangeConfirmInput={passwordChangeConfirmInput}
+        passwordChangeBusy={passwordChangeBusy}
+        passwordChangeMessage={passwordChangeMessage}
+        passwordChangeTone={passwordChangeTone}
         passwordResetBusy={passwordResetBusy}
         passwordResetMessage={passwordResetMessage}
         passwordResetTone={passwordResetTone}
+        integrationBusyProvider={integrationBusyProvider}
+        integrationMessage={integrationMessage}
+        integrationMessageTone={integrationMessageTone}
         onDisplayNameChange={setAccountDisplayNameInput}
         onEmailChange={setAccountEmailInput}
+        onPasswordChangeCurrent={setPasswordChangeCurrentInput}
+        onPasswordChangeNext={setPasswordChangeNextInput}
+        onPasswordChangeConfirm={setPasswordChangeConfirmInput}
         onSaveDisplayName={() => {
           void handleSaveDisplayName();
         }}
         onSaveEmail={() => {
           void handleSaveEmail();
         }}
+        onSavePassword={() => {
+          void handleChangePasswordFromSettings();
+        }}
         onSendPasswordResetEmail={() => {
           void handleSendPasswordResetEmail();
+        }}
+        onLinkIntegration={(provider) => {
+          void handleLinkIntegration(provider);
         }}
         onNotificationsChange={(value) => {
           void handleNotificationsChange(value);
@@ -3181,17 +3330,32 @@ function SettingsScreen({
   accountMessage,
   accountMessageTone,
   connectedIntegrations,
+  availableIntegrationProviders,
   notificationsEnabled,
   syncFreshness,
   lastSyncAt,
+  passwordChangeCurrentInput,
+  passwordChangeNextInput,
+  passwordChangeConfirmInput,
+  passwordChangeBusy,
+  passwordChangeMessage,
+  passwordChangeTone,
   passwordResetBusy,
   passwordResetMessage,
   passwordResetTone,
+  integrationBusyProvider,
+  integrationMessage,
+  integrationMessageTone,
   onDisplayNameChange,
   onEmailChange,
+  onPasswordChangeCurrent,
+  onPasswordChangeNext,
+  onPasswordChangeConfirm,
   onSaveDisplayName,
   onSaveEmail,
+  onSavePassword,
   onSendPasswordResetEmail,
+  onLinkIntegration,
   onNotificationsChange,
   onOpenCanvasTab,
   onOpenTutorial,
@@ -3205,17 +3369,32 @@ function SettingsScreen({
   accountMessage: string;
   accountMessageTone: 'info' | 'warning' | 'success';
   connectedIntegrations: ConnectedIntegration[];
+  availableIntegrationProviders: SocialAuthProvider[];
   notificationsEnabled: boolean;
   syncFreshness: ReturnType<typeof createStudyPlannerSnapshot>['meta']['syncFreshness'];
   lastSyncAt: string | null;
+  passwordChangeCurrentInput: string;
+  passwordChangeNextInput: string;
+  passwordChangeConfirmInput: string;
+  passwordChangeBusy: boolean;
+  passwordChangeMessage: string;
+  passwordChangeTone: 'info' | 'warning' | 'success';
   passwordResetBusy: boolean;
   passwordResetMessage: string;
   passwordResetTone: 'info' | 'warning' | 'success';
+  integrationBusyProvider: SocialAuthProvider | null;
+  integrationMessage: string;
+  integrationMessageTone: 'info' | 'warning' | 'success';
   onDisplayNameChange: (value: string) => void;
   onEmailChange: (value: string) => void;
+  onPasswordChangeCurrent: (value: string) => void;
+  onPasswordChangeNext: (value: string) => void;
+  onPasswordChangeConfirm: (value: string) => void;
   onSaveDisplayName: () => void;
   onSaveEmail: () => void;
+  onSavePassword: () => void;
   onSendPasswordResetEmail: () => void;
+  onLinkIntegration: (provider: SocialAuthProvider) => void;
   onNotificationsChange: (value: boolean) => void;
   onOpenCanvasTab: () => void;
   onOpenTutorial: () => void;
@@ -3298,7 +3477,64 @@ function SettingsScreen({
         <View style={styles.settingRowStack}>
           <Text style={styles.settingTitle}>Password</Text>
           <Text style={styles.settingDetail}>
-            For safety, password changes stay in the secure reset flow that comes through email.
+            Confirm the change with your current password, then choose the new one you want
+            Study Planner to protect.
+          </Text>
+          <TextInput
+            value={passwordChangeCurrentInput}
+            onChangeText={onPasswordChangeCurrent}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            textContentType="password"
+            placeholder="Current password"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+            editable={!passwordChangeBusy}
+          />
+          <TextInput
+            value={passwordChangeNextInput}
+            onChangeText={onPasswordChangeNext}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            textContentType="newPassword"
+            placeholder="New password"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+            editable={!passwordChangeBusy}
+          />
+          <TextInput
+            value={passwordChangeConfirmInput}
+            onChangeText={onPasswordChangeConfirm}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            textContentType="newPassword"
+            placeholder="Confirm new password"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+            editable={!passwordChangeBusy}
+          />
+          <View style={styles.actionRow}>
+            <Pressable
+              style={[
+                styles.primaryButtonInline,
+                passwordChangeBusy && styles.primaryButtonDisabled,
+              ]}
+              onPress={onSavePassword}
+              disabled={passwordChangeBusy}
+            >
+              <Text style={styles.primaryButtonText}>
+                {passwordChangeBusy ? 'Updating password...' : 'Update password'}
+              </Text>
+            </Pressable>
+          </View>
+          {passwordChangeMessage ? (
+            <StatusBanner tone={passwordChangeTone} text={passwordChangeMessage} />
+          ) : null}
+          <Text style={styles.settingDetail}>
+            Locked out or missing the current password? Use the secure reset email instead.
           </Text>
           <Pressable
             style={[
@@ -3320,9 +3556,11 @@ function SettingsScreen({
         <View style={styles.settingDivider} />
 
         <View style={styles.settingRowStack}>
-          <Text style={styles.settingTitle}>Connected integrations</Text>
+          <Text style={styles.settingTitle}>Sign-in integrations</Text>
           <Text style={styles.settingDetail}>
-            {accountEmail ? `Signed in as ${accountEmail}` : 'Signed in to your Study Planner account.'}
+            {accountEmail
+              ? `Signed in as ${accountEmail}. Add more sign-in methods here so the same Supabase-backed account works with Google or Microsoft too.`
+              : 'Signed in to your Study Planner account.'}
           </Text>
           <View style={styles.featurePillRow}>
             {connectedIntegrations.length > 0 ? (
@@ -3333,6 +3571,32 @@ function SettingsScreen({
               <FeaturePill text="No social sign-in providers connected" />
             )}
           </View>
+          {availableIntegrationProviders.length > 0 ? (
+            <View style={styles.actionRow}>
+              {availableIntegrationProviders.map((provider) => (
+                <Pressable
+                  key={provider}
+                  style={[
+                    styles.secondaryButtonWide,
+                    integrationBusyProvider !== null && styles.primaryButtonDisabled,
+                  ]}
+                  onPress={() => onLinkIntegration(provider)}
+                  disabled={integrationBusyProvider !== null}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {integrationBusyProvider === provider
+                      ? `Connecting ${describeSocialProvider(provider)}...`
+                      : `Connect ${describeSocialProvider(provider)}`}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <FeaturePill text="Google and Microsoft are already available on this account" />
+          )}
+          {integrationMessage ? (
+            <StatusBanner tone={integrationMessageTone} text={integrationMessage} />
+          ) : null}
         </View>
 
         <View style={styles.settingDivider} />
@@ -4597,6 +4861,28 @@ function describeConnectedIntegration(integration: ConnectedIntegration) {
       return 'Apple connected';
     default:
       return 'Connected';
+  }
+}
+
+function mapSocialProviderToIntegration(provider: SocialAuthProvider): ConnectedIntegration {
+  switch (provider) {
+    case 'google':
+      return 'google';
+    case 'azure':
+      return 'microsoft';
+    default:
+      return 'apple';
+  }
+}
+
+function describeSocialProvider(provider: SocialAuthProvider) {
+  switch (provider) {
+    case 'google':
+      return 'Google';
+    case 'azure':
+      return 'Microsoft';
+    default:
+      return 'Apple';
   }
 }
 

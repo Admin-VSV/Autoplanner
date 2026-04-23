@@ -101,15 +101,18 @@ To make these buttons work in a real project:
 
 Recommended redirect URLs for this app:
 
-- Native Expo app: `studypilot://auth/callback`
+- Native Expo app: `studyplanner://auth/callback`
 - Local web: `http://localhost:8081`
 - Local web alt port: `http://localhost:8082`
+- Local web alt host: `http://127.0.0.1:8081`
+- Local web alt host: `http://127.0.0.1:8082`
 
 Provider notes:
 
-- Google: register your Supabase Auth callback URL in Google Cloud and add your local web origin during development.
+- Google: register your Supabase Auth callback URL in Google Cloud and add your local web origin during development only if you intentionally want browser-based return URLs.
 - Apple: Expo can use the OAuth flow, but Apple setup is stricter and Apple OAuth secrets need rotation on a regular schedule.
 - Microsoft: request the `email` scope and configure the provider in Supabase as `Azure`.
+- This app now prefers the native StudyPlanner callback over localhost for social auth unless you explicitly set `EXPO_PUBLIC_SOCIAL_AUTH_REDIRECT_URL`.
 
 Official provider setup docs:
 
@@ -137,6 +140,9 @@ Optional app env:
 - `EXPO_PUBLIC_EMAIL_CONFIRMATION_REDIRECT_URL`
   - leave blank to use the current web origin automatically
   - set it explicitly if you want a fixed confirmation return URL
+- `EXPO_PUBLIC_SOCIAL_AUTH_REDIRECT_URL`
+  - leave blank to keep Google and Microsoft returning through the native StudyPlanner callback
+  - set it explicitly only if you want browser-based social auth to return to a hosted web URL
 
 ## Backend
 
