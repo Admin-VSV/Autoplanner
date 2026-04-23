@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { normalizeCanvasDomain } from "../shared/canvas-domain.ts";
 import { buildCorsPreflightResponse, corsHeaders } from "../shared/cors.ts";
 import { getEnv, requireEnv } from "../shared/env.ts";
 
@@ -21,13 +22,13 @@ Deno.serve(async (request) => {
     requireEnv(env.canvasRedirectUri, "CANVAS_REDIRECT_URI");
 
     const body = await request.json();
-    const canvasDomain = String(body.canvasDomain ?? "").trim();
+    const canvasDomain = normalizeCanvasDomain(String(body.canvasDomain ?? ""));
     const appRedirectUrl = typeof body.appRedirectUrl === "string"
       ? body.appRedirectUrl.trim()
       : "";
 
     if (!canvasDomain) {
-      return json({ error: "canvasDomain is required" }, 400);
+      return json({ error: "Enter a valid Canvas domain like school.instructure.com" }, 400);
     }
 
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {

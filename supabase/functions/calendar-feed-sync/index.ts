@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { buildCorsPreflightResponse, corsHeaders } from "../shared/cors.ts";
+import { isCanvasHost } from "../shared/canvas-domain.ts";
 import {
   type CalendarFeedConnectionRecord,
   runCalendarFeedSyncForConnection,
@@ -104,7 +105,7 @@ function isValidCanvasFeedUrl(feedUrl: string) {
     const url = new URL(feedUrl);
     return (
       (url.protocol === "https:" || url.protocol === "http:") &&
-      url.hostname.toLowerCase().includes("instructure.com") &&
+      isCanvasHost(url.hostname) &&
       /\/feeds\/calendars\/.+\.ics(\?.*)?$/i.test(url.pathname + url.search)
     );
   } catch {

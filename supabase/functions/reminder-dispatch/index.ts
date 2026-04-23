@@ -9,6 +9,16 @@ type DevicePushTokenRow = {
   expo_push_token: string;
 };
 
+type ReminderUserRow = {
+  user_id: string;
+};
+
+const DEFAULT_USER_LIMIT = 100;
+const MAX_USER_LIMIT = 500;
+const DEFAULT_PUSH_LIMIT = 500;
+const MAX_PUSH_LIMIT = 500;
+const MAX_RESULT_DETAILS = 100;
+
 Deno.serve(async (request) => {
   try {
     const env = getEnv();
@@ -21,10 +31,51 @@ Deno.serve(async (request) => {
     }
 
     const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    const limitUsers = clampPositiveInteger(body.limitUsers, DEFAULT_USER_LIMIT, MAX_USER_LIMIT);
+    const maxPushes = clampPositiveInteger(body.maxPushes, DEFAULT_PUSH_LIMIT, MAX_PUSH_LIMIT);
+    const shardCount = clampPositiveInteger(body.shardCount, 1, 4096);
+    const shardIndex = clampInteger(body.shardIndex, 0, Math.max(0, shardCount - 1));
+    const cursorUserId = typeof body.cursorUserId === "string" && body.cursorUserId.trim()
+      ? body.cursorUserId.trim()
+      : null;
+
+    const { data: reminderUsers, error: reminderUsersError } = await adminClient.rpc(
+      "get_active_reminder_user_batch",
+      {
+        limit_count: limitUsers,
+        cursor_user_id: cursorUserId,
+        shard_count: shardCount,
+        shard_index: shardIndex,
+      },
+    );
+
+    if (reminderUsersError) {
+      throw reminderUsersError;
+    }
+
+    const userIds = ((reminderUsers ?? []) as ReminderUserRow[])
+      .map((row) => row.user_id)
+      .filter(Boolean);
+
+    if (userIds.length === 0) {
+      return json({
+        ok: true,
+        processedUsers: 0,
+        attemptedPushes: 0,
+        nextCursorUserId: null,
+        shardCount,
+        shardIndex,
+        stoppedEarly: false,
+        results: [],
+      });
+    }
+
     const { data: deviceTokens, error: deviceTokenError } = await adminClient
       .from("device_push_tokens")
       .select("id,user_id,expo_push_token")
       .eq("is_active", true)
+      .in("user_id", userIds)
       .returns<DevicePushTokenRow[]>();
 
     if (deviceTokenError) {
@@ -38,9 +89,23 @@ Deno.serve(async (request) => {
       tokensByUser.set(token.user_id, nextList);
     }
 
-    const results = [];
+    const results: Array<Record<string, unknown>> = [];
+    let attemptedPushes = 0;
+    let sentPushes = 0;
+    let failedPushes = 0;
+    let stoppedEarly = false;
 
-    for (const [userId, userTokens] of tokensByUser.entries()) {
+    for (const userId of userIds) {
+      if (attemptedPushes >= maxPushes) {
+        stoppedEarly = true;
+        break;
+      }
+
+      const userTokens = tokensByUser.get(userId) ?? [];
+      if (userTokens.length === 0) {
+        continue;
+      }
+
       const payload = await buildStudyPlannerSnapshotPayload({
         adminClient,
         userId,
@@ -54,6 +119,13 @@ Deno.serve(async (request) => {
         let sentToAtLeastOneDevice = false;
 
         for (const token of userTokens) {
+          if (attemptedPushes >= maxPushes) {
+            stoppedEarly = true;
+            break;
+          }
+
+          attemptedPushes += 1;
+
           try {
             const expoResponse = await fetch("https://exp.host/--/api/v2/push/send", {
               method: "POST",
@@ -89,7 +161,13 @@ Deno.serve(async (request) => {
                 providerMessageId: null,
               });
 
-              results.push({ assignmentId: reminder.assignmentId, ok: false, error: providerBody });
+              failedPushes += 1;
+              pushResult(results, {
+                userId,
+                assignmentId: reminder.assignmentId,
+                ok: false,
+                error: providerBody,
+              });
               continue;
             }
 
@@ -105,7 +183,8 @@ Deno.serve(async (request) => {
             });
 
             sentToAtLeastOneDevice = true;
-            results.push({ assignmentId: reminder.assignmentId, ok: true });
+            sentPushes += 1;
+            pushResult(results, { userId, assignmentId: reminder.assignmentId, ok: true });
           } catch (sendError) {
             const message = sendError instanceof Error ? sendError.message : "unknown reminder send error";
             await logDelivery(adminClient, {
@@ -119,7 +198,13 @@ Deno.serve(async (request) => {
               providerMessageId: null,
             });
 
-            results.push({ assignmentId: reminder.assignmentId, ok: false, error: message });
+            failedPushes += 1;
+            pushResult(results, {
+              userId,
+              assignmentId: reminder.assignmentId,
+              ok: false,
+              error: message,
+            });
           }
         }
 
@@ -128,14 +213,55 @@ Deno.serve(async (request) => {
             target_assignment_id: reminder.assignmentId,
           });
         }
+
+        if (stoppedEarly) {
+          break;
+        }
       }
     }
 
-    return json({ ok: true, processed: results.length, results });
+    return json({
+      ok: true,
+      processedUsers: userIds.length,
+      attemptedPushes,
+      sentPushes,
+      failedPushes,
+      nextCursorUserId: userIds[userIds.length - 1] ?? null,
+      shardCount,
+      shardIndex,
+      stoppedEarly,
+      results,
+    });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "unknown error" }, 500);
   }
 });
+
+function clampPositiveInteger(value: unknown, defaultValue: number, maxValue: number) {
+  const parsed = Number(value ?? defaultValue);
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return defaultValue;
+  }
+
+  return Math.min(Math.floor(parsed), maxValue);
+}
+
+function clampInteger(value: unknown, defaultValue: number, maxValue: number) {
+  const parsed = Number(value ?? defaultValue);
+
+  if (!Number.isFinite(parsed)) {
+    return defaultValue;
+  }
+
+  return Math.min(Math.max(Math.floor(parsed), 0), maxValue);
+}
+
+function pushResult(results: Array<Record<string, unknown>>, result: Record<string, unknown>) {
+  if (results.length < MAX_RESULT_DETAILS) {
+    results.push(result);
+  }
+}
 
 async function logDelivery(
   adminClient: any,

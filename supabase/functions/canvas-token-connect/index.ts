@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { normalizeCanvasDomain } from "../shared/canvas-domain.ts";
 import { buildCorsPreflightResponse, corsHeaders } from "../shared/cors.ts";
 import { fetchCanvasUserProfile } from "../shared/canvas.ts";
 import { getEnv, requireEnv } from "../shared/env.ts";
@@ -39,11 +40,11 @@ Deno.serve(async (request) => {
     }
 
     const body = await request.json();
-    const canvasDomain = String(body.canvasDomain ?? "").trim();
+    const canvasDomain = normalizeCanvasDomain(String(body.canvasDomain ?? ""));
     const accessToken = String(body.accessToken ?? "").trim();
 
     if (!canvasDomain || !accessToken) {
-      return json({ error: "canvasDomain and accessToken are required" }, 400);
+      return json({ error: "Enter a valid Canvas domain and API access key" }, 400);
     }
 
     const profile = await fetchCanvasUserProfile(canvasDomain, accessToken);
