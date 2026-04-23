@@ -24,6 +24,6 @@ Deno.test("computeAssignmentScore uses the same grade-boost bucket vocabulary as
   assertEquals(score.impactScore, 25);
   assertEquals(
     score.recommendationReason,
-    "Why this matters: it's due soon and it's worth a lot of points.",
+    "Why this matters: it's worth a lot of points, so it can move your grade more than smaller tasks.",
   );
 });

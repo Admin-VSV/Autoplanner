@@ -260,8 +260,9 @@ function buildRankedAssignment(
   now: Date,
 ): RankedAssignment | null {
   const assignmentState = classifyAssignmentState(assignment, now);
+  const dueInHours = getDueInHours(assignment.dueAt, now);
 
-  if (!isEligible(assignment, assignmentState)) {
+  if (!isEligible(assignment, assignmentState, dueInHours)) {
     return null;
   }
 
@@ -356,6 +357,7 @@ export function classifyAssignmentState(
 export function isEligible(
   assignment: StudyPlannerAssignment,
   assignmentState = classifyAssignmentState(assignment),
+  dueInHours = getDueInHours(assignment.dueAt, new Date()),
 ): boolean {
   if (assignment.isLocked || assignment.isArchivedCourse) {
     return false;
@@ -374,10 +376,28 @@ export function isEligible(
   }
 
   if (assignmentState === "upcoming") {
-    return getImpactScore(assignment.pointsPossible) >= 10;
+    return getImpactScore(assignment.pointsPossible) >= 10 || isNearTermUnknownPointWork(assignment, dueInHours);
   }
 
   return true;
+}
+
+function isNearTermUnknownPointWork(
+  assignment: StudyPlannerAssignment,
+  dueInHours: number | null,
+): boolean {
+  if (assignment.pointsPossible !== null || dueInHours === null) {
+    return false;
+  }
+
+  if (dueInHours < 0 || dueInHours > 14 * 24) {
+    return false;
+  }
+
+  return assignment.sourceType === "calendar_feed" ||
+    assignment.sourceType === "paste_import" ||
+    assignment.sourceType === "manual" ||
+    assignment.sourceType === "demo";
 }
 
 export function scoreAssignment(

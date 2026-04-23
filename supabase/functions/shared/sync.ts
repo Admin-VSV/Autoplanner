@@ -113,18 +113,21 @@ function toWarning(
   };
 }
 
-async function loadExistingAssignmentState(adminClient: any, assignmentId: string) {
+async function loadExistingAssignmentState(
+  adminClient: any,
+  assignmentId: string,
+): Promise<ExistingAssignmentState | null> {
   const { data, error } = await adminClient
     .from("assignment_states")
     .select("override_status")
     .eq("assignment_id", assignmentId)
-    .maybeSingle<ExistingAssignmentState>();
+    .maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  return data;
+  return data as ExistingAssignmentState | null;
 }
 
 function reconcileOverrideStatus(

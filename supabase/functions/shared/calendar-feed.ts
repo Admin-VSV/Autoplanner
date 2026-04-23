@@ -14,6 +14,11 @@ type CalendarEvent = {
   url: string | null;
 };
 
+type ExistingCalendarAssignmentRow = {
+  id: string;
+  external_event_id: string;
+};
+
 export async function runCalendarFeedSyncForConnection(params: {
   adminClient: any;
   connection: CalendarFeedConnectionRecord;
@@ -49,7 +54,8 @@ export async function runCalendarFeedSyncForConnection(params: {
     }
 
     const activeIds = new Set(assignmentEvents.map((event) => event.id));
-    const staleIds = (existingAssignments ?? [])
+    const existingAssignmentRows = (existingAssignments ?? []) as ExistingCalendarAssignmentRow[];
+    const staleIds = existingAssignmentRows
       .filter((assignment) => !activeIds.has(assignment.external_event_id))
       .map((assignment) => assignment.id);
 
@@ -157,7 +163,7 @@ function parseIcs(raw: string): CalendarEvent[] {
         title,
         startsAt: normalizeIcsDate(readField(block, "DTSTART")),
         description: readField(block, "DESCRIPTION"),
-        url: readField(block, "URL"),
+        url: normalizeExternalUrl(readField(block, "URL")),
       };
     })
     .filter((event): event is CalendarEvent => event !== null);
@@ -175,6 +181,19 @@ function decodeIcsText(value: string) {
     .replace(/\\,/g, ",")
     .replace(/\\;/g, ";")
     .replace(/\\\\/g, "\\");
+}
+
+function normalizeExternalUrl(value: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 function normalizeIcsDate(value: string | null) {

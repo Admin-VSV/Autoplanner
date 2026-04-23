@@ -10,6 +10,7 @@ import {
 import { Platform } from 'react-native';
 
 import type {
+  ProfileRow,
   ReminderPreferences,
   ReminderPreferencesUpdate,
   StudyPlannerSnapshotResponse,
@@ -357,6 +358,58 @@ export async function createSessionFromAuthRedirectUrl(url: string) {
     session: null,
     flowType,
   };
+}
+
+export async function loadStudentProfileName() {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+
+  const { data, error } = await client
+    .from('profiles')
+    .select('display_name')
+    .eq('user_id', session.user.id)
+    .maybeSingle<ProfileRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data?.display_name ?? '';
+}
+
+export async function saveStudentProfileName(displayName: string) {
+  const client = getBackendClient();
+  const session = await requireStudentSession();
+  const nextDisplayName = displayName.trim();
+
+  const { data, error } = await client
+    .from('profiles')
+    .upsert({
+      user_id: session.user.id,
+      display_name: nextDisplayName || null,
+    })
+    .select('display_name')
+    .single<ProfileRow>();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data.display_name ?? '';
+}
+
+export async function updateStudentEmail(email: string) {
+  const client = getBackendClient();
+  const nextEmail = email.trim().toLowerCase();
+  const { data, error } = await client.auth.updateUser({
+    email: nextEmail,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data.user.email ?? nextEmail;
 }
 
 export function hasPasswordRecoveryLink() {

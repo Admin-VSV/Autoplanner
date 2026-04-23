@@ -1,6 +1,6 @@
 {
   "tasks": {
-    "test": "deno test supabase/functions/shared/__tests__ --allow-none"
+    "test": "deno test supabase/functions/shared/__tests__"
   },
   "fmt": {
     "semiColons": true,

@@ -35,16 +35,21 @@ function runSupportedModesQa() {
 }
 
 function runDenoBackendTests() {
-  if (!hasCommand("deno")) {
-    console.log("\nSkipping Deno backend tests because Deno is not installed.");
+  const denoCommand = hasCommand("deno")
+    ? ["deno"]
+    : hasCommand("npx")
+      ? ["npx", "--yes", "deno-bin@2.1.4"]
+      : null;
+
+  if (!denoCommand) {
+    console.log("\nSkipping Deno backend tests because Deno and npx are not installed.");
     return "skipped";
   }
 
   run("Deno Backend Tests", [
-    "deno",
+    ...denoCommand,
     "test",
     ".\\supabase\\functions\\shared\\__tests__",
-    "--allow-none",
   ]);
 }
 

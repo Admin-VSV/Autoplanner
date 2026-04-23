@@ -93,7 +93,7 @@ function parseIcs(raw: string): CalendarEvent[] {
       const startsAt = readField(block, 'DTSTART');
       const endsAt = readField(block, 'DTEND');
       const description = readField(block, 'DESCRIPTION') ?? readField(block, 'X-ALT-DESC');
-      const url = readField(block, 'URL') ?? extractFirstUrl(description);
+      const url = normalizeExternalUrl(readField(block, 'URL')) ?? extractFirstUrl(description);
       const normalizedStart = normalizeIcsDate(startsAt) ?? normalizeIcsDate(endsAt);
       const uid = readField(block, 'UID') ?? `${title ?? 'event'}-${normalizedStart ?? 'unknown'}`;
 
@@ -198,4 +198,17 @@ function extractFirstUrl(value: string | null) {
 
   const match = value.match(/https?:\/\/[^\s)]+/i);
   return match?.[0] ?? null;
+}
+
+function normalizeExternalUrl(value: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? value : null;
+  } catch {
+    return null;
+  }
 }

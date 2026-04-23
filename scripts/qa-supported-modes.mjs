@@ -11,10 +11,15 @@ const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ||
   "https://ywnnxsfztmjmpyauzlry.supabase.co";
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
   "sb_publishable_kNyfz_exUWfGR2EwR5Bw7w_H-Z6JjRe";
-const QA_TEST_EMAIL = process.env.QA_TEST_EMAIL?.trim() || "";
-const QA_TEST_PASSWORD = process.env.QA_TEST_PASSWORD?.trim() || "";
 const CALENDAR_FIXTURE_URL = process.env.QA_CALENDAR_FIXTURE_URL?.trim() ||
   buildFixtureUrl();
+const QA_TEST_EMAIL = process.env.QA_TEST_EMAIL?.trim() || "";
+const QA_TEST_EMAIL_DOMAIN = process.env.QA_TEST_EMAIL_DOMAIN?.trim() || "gmail.com";
+const QA_TEST_PASSWORD = process.env.QA_TEST_PASSWORD?.trim() || "";
+const QA_GENERATED_PASSWORD = QA_TEST_PASSWORD || "StudyPlanner123!";
+const QA_ALLOW_GENERATED_SIGNUP = process.env.QA_ALLOW_GENERATED_SIGNUP === "1";
+const QA_REQUIRE_HOSTED_QA = process.env.QA_REQUIRE_HOSTED_QA === "1";
+let hostedQaSkipReason = "";
 
 const NOW = new Date("2026-04-08T12:00:00.000Z");
 
@@ -55,9 +60,9 @@ async function runCalendarFeedQa() {
   if (!session) {
     return {
       skipped: true,
-      reason:
-        "Set QA_TEST_EMAIL and QA_TEST_PASSWORD to run the live calendar-feed backend QA now that email verification is required for sign-up.",
       fixtureUrl: CALENDAR_FIXTURE_URL,
+      reason: hostedQaSkipReason ||
+        "Hosted Supabase did not return a usable test session. Set QA_TEST_EMAIL and QA_TEST_PASSWORD for a dedicated verified QA account to run hosted calendar-feed QA.",
     };
   }
 
@@ -232,31 +237,117 @@ function runManualQa() {
 }
 
 async function createTestSession() {
-  if (!QA_TEST_EMAIL || !QA_TEST_PASSWORD) {
+  if (QA_TEST_EMAIL && QA_TEST_PASSWORD) {
+    return await signInTestSession(QA_TEST_EMAIL, QA_TEST_PASSWORD);
+  }
+
+  if (QA_TEST_EMAIL && !QA_TEST_PASSWORD) {
+    const message =
+      "Skipping hosted calendar-feed QA because QA_TEST_EMAIL is set without QA_TEST_PASSWORD.";
+
+    if (QA_REQUIRE_HOSTED_QA) {
+      throw new Error(message);
+    }
+
+    hostedQaSkipReason = message;
+    console.warn(message);
     return null;
   }
 
+  if (!QA_ALLOW_GENERATED_SIGNUP) {
+    const message =
+      "Skipping hosted calendar-feed QA because QA_TEST_EMAIL is not set. " +
+      "Set QA_TEST_EMAIL and QA_TEST_PASSWORD for a dedicated verified QA account, " +
+      "or set QA_ALLOW_GENERATED_SIGNUP=1 for projects with email confirmation disabled.";
+
+    if (QA_REQUIRE_HOSTED_QA) {
+      throw new Error(message);
+    }
+
+    hostedQaSkipReason = message;
+    console.warn(message);
+    return null;
+  }
+
+  const email = buildQaEmail();
+  const password = QA_GENERATED_PASSWORD;
+
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: SUPABASE_ANON_KEY,
+    },
+    body: JSON.stringify({ email, password }),
+  });
+
+  const payload = await response.json();
+  if (!response.ok) {
+    const message = `signup failed: ${response.status} ${JSON.stringify(payload)}`;
+
+    if (QA_REQUIRE_HOSTED_QA) {
+      throw new Error(message);
+    }
+
+    hostedQaSkipReason = message;
+    console.warn(message);
+    return null;
+  }
+
+  const session = sessionFromPayload(payload);
+  if (!session) {
+    const message =
+      `signup did not return a usable session: ${JSON.stringify(payload)}. ` +
+      "Disable email confirmations for QA or set QA_TEST_EMAIL and QA_TEST_PASSWORD for a verified QA account.";
+
+    if (QA_REQUIRE_HOSTED_QA) {
+      throw new Error(message);
+    }
+
+    hostedQaSkipReason = message;
+    console.warn(message);
+    return null;
+  }
+
+  return { ...session, email };
+}
+
+async function signInTestSession(email, password) {
   const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       apikey: SUPABASE_ANON_KEY,
     },
-    body: JSON.stringify({ email: QA_TEST_EMAIL, password: QA_TEST_PASSWORD }),
+    body: JSON.stringify({ email, password }),
   });
 
   const payload = await response.json();
   if (!response.ok) {
-    throw new Error(`sign-in failed: ${response.status} ${JSON.stringify(payload)}`);
+    throw new Error(`test account sign-in failed: ${response.status} ${JSON.stringify(payload)}`);
   }
 
+  const session = sessionFromPayload(payload);
+  if (!session) {
+    throw new Error(`test account sign-in did not return a usable session: ${JSON.stringify(payload)}`);
+  }
+
+  return { ...session, email };
+}
+
+function sessionFromPayload(payload) {
   const accessToken = payload.access_token || payload.session?.access_token;
   const userId = payload.user?.id || payload.session?.user?.id;
+
   if (!accessToken || !userId) {
-    throw new Error(`sign-in did not return a usable session: ${JSON.stringify(payload)}`);
+    return null;
   }
 
-  return { email: QA_TEST_EMAIL, userId, accessToken };
+  return { userId, accessToken };
+}
+
+function buildQaEmail() {
+  return `codex.supported.${Date.now()}@${QA_TEST_EMAIL_DOMAIN}`;
 }
 
 async function callFunction(accessToken, functionName, options) {

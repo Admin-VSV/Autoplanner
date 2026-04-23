@@ -215,6 +215,37 @@ describe("buildTopThree", () => {
     );
   });
 
+  test("still recommends upcoming Canvas feed work when point values are unknown", () => {
+    const topThree = buildTopThree(
+      [
+        assignment({
+          assignmentId: "calendar-soon",
+          courseId: "math",
+          courseName: "Math",
+          title: "Canvas calendar worksheet",
+          dueAt: hoursFromNow(96),
+          pointsPossible: null,
+          sourceType: "calendar_feed",
+          confidenceLevel: "medium",
+        }),
+        assignment({
+          assignmentId: "calendar-later",
+          courseId: "eng",
+          courseName: "English",
+          title: "Canvas calendar essay checkpoint",
+          dueAt: hoursFromNow(180),
+          pointsPossible: null,
+          sourceType: "calendar_feed",
+          confidenceLevel: "medium",
+        }),
+      ],
+      { now: NOW, lastSyncAt: NOW.toISOString() },
+    );
+
+    expect(topThree.map((item) => item.assignmentId)).toContain("calendar-soon");
+    expect(topThree.length).toBeGreaterThan(0);
+  });
+
   test("calls out quick wins more clearly for near-term work", () => {
     const details = computeRecommendationDetails(
       assignment({

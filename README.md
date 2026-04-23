@@ -58,6 +58,8 @@ Run the supported-input QA harness:
 npm run qa:supported-modes
 ```
 
+Hosted calendar-feed QA needs a signed-in Supabase user. Set `QA_TEST_EMAIL` and `QA_TEST_PASSWORD` to a dedicated verified QA account before running the QA harness. If you are using a local/test project with email confirmation disabled, you can set `QA_ALLOW_GENERATED_SIGNUP=1` to create a throwaway generated test user on the configured `QA_TEST_EMAIL_DOMAIN`; if signup cannot return a session, hosted calendar-feed QA is reported as skipped instead of failing unrelated local checks.
+
 This checks the currently supported V1 fallback paths:
 
 - calendar-feed sync against a Canvas-style `.ics` payload

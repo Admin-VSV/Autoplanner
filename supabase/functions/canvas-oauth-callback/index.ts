@@ -6,13 +6,6 @@ import { getEnv, requireEnv } from "../shared/env.ts";
 
 Deno.serve(async (request) => {
   try {
-    const env = getEnv();
-    const supabaseUrl = requireEnv(env.supabaseUrl, "SUPABASE_URL");
-    const supabaseServiceRoleKey = requireEnv(env.supabaseServiceRoleKey, "SUPABASE_SERVICE_ROLE_KEY");
-    const canvasClientId = requireEnv(env.canvasClientId, "CANVAS_CLIENT_ID");
-    const canvasClientSecret = requireEnv(env.canvasClientSecret, "CANVAS_CLIENT_SECRET");
-    const canvasRedirectUri = requireEnv(env.canvasRedirectUri, "CANVAS_REDIRECT_URI");
-
     const url = new URL(request.url);
     const code = url.searchParams.get("code") ?? "";
     const state = url.searchParams.get("state") ?? "";
@@ -20,6 +13,13 @@ Deno.serve(async (request) => {
     if (!code || !state) {
       return text("Missing Canvas OAuth code or state", 400);
     }
+
+    const env = getEnv();
+    const supabaseUrl = requireEnv(env.supabaseUrl, "SUPABASE_URL");
+    const supabaseServiceRoleKey = requireEnv(env.supabaseServiceRoleKey, "SUPABASE_SERVICE_ROLE_KEY");
+    const canvasClientId = requireEnv(env.canvasClientId, "CANVAS_CLIENT_ID");
+    const canvasClientSecret = requireEnv(env.canvasClientSecret, "CANVAS_CLIENT_SECRET");
+    const canvasRedirectUri = requireEnv(env.canvasRedirectUri, "CANVAS_REDIRECT_URI");
 
     const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
     const { data: stateRows, error: stateError } = await adminClient
@@ -54,7 +54,7 @@ Deno.serve(async (request) => {
         sync_status: "idle",
         ...mapTokenFields({
           ...token,
-          user: { id: profile.id, name: profile.name ?? null },
+          user: { id: profile.id, name: profile.name ?? undefined },
         }),
       }, { onConflict: "user_id" });
 

@@ -116,7 +116,10 @@ async function ensureReminderPreferences(adminClient: any, userId: string) {
   }
 }
 
-async function loadRecommendationAssignments(adminClient: any, userId: string) {
+async function loadRecommendationAssignments(
+  adminClient: any,
+  userId: string,
+): Promise<StudyPlannerAssignment[]> {
   const { data, error } = await adminClient
     .from("dashboard_assignment_candidates")
     .select(
@@ -125,29 +128,30 @@ async function loadRecommendationAssignments(adminClient: any, userId: string) {
     .eq("user_id", userId)
     .eq("is_actionable", true)
     .order("due_at", { ascending: true, nullsFirst: false })
-    .limit(200)
-    .returns<AssignmentRow[]>();
+    .limit(200);
 
   if (error) {
     throw error;
   }
 
-  const rows = data ?? [];
+  const rows = (data ?? []) as AssignmentRow[];
   if (rows.length === 0) {
     return [];
   }
 
-  const { data: metadataRows, error: metadataError } = await adminClient
+  const { data: metadataData, error: metadataError } = await adminClient
     .from("assignments")
     .select("id,html_url")
-    .in("id", rows.map((row) => row.id))
-    .returns<AssignmentMetadataRow[]>();
+    .in("id", rows.map((row) => row.id));
 
   if (metadataError) {
     throw metadataError;
   }
 
-  const metadataById = new Map((metadataRows ?? []).map((row) => [row.id, row]));
+  const metadataRows = (metadataData ?? []) as AssignmentMetadataRow[];
+  const metadataById = new Map<string, AssignmentMetadataRow>(
+    metadataRows.map((row) => [row.id, row]),
+  );
 
   return rows.map((row) => mapAssignmentRow(row, metadataById.get(row.id)));
 }
@@ -160,14 +164,13 @@ async function loadReminderHistory(adminClient: any, userId: string): Promise<Re
     .eq("status", "sent")
     .not("sent_at", "is", null)
     .order("sent_at", { ascending: false, nullsFirst: false })
-    .limit(25)
-    .returns<ReminderDeliveryRow[]>();
+    .limit(25);
 
   if (error) {
     throw error;
   }
 
-  return (data ?? [])
+  return ((data ?? []) as ReminderDeliveryRow[])
     .map((row) => {
       if (!row.sent_at) {
         return null;
@@ -205,33 +208,39 @@ async function loadDailyPushCount(adminClient: any, userId: string, now: Date) {
   return count ?? 0;
 }
 
-async function loadReminderPreferences(adminClient: any, userId: string) {
+async function loadReminderPreferences(
+  adminClient: any,
+  userId: string,
+): Promise<ReminderPreferenceRow | null> {
   const { data, error } = await adminClient
     .from("reminder_preferences")
     .select("reminders_enabled,max_daily_reminders")
     .eq("user_id", userId)
-    .maybeSingle<ReminderPreferenceRow>();
+    .maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  return data;
+  return data as ReminderPreferenceRow | null;
 }
 
-async function loadCanvasConnectionSummary(adminClient: any, userId: string) {
+async function loadCanvasConnectionSummary(
+  adminClient: any,
+  userId: string,
+): Promise<CanvasConnectionSummaryRow | null> {
   const { data, error } = await adminClient
     .from("canvas_connections")
     .select("canvas_domain,last_synced_at,sync_status,last_sync_error_message,next_sync_at")
     .eq("user_id", userId)
     .eq("is_active", true)
-    .maybeSingle<CanvasConnectionSummaryRow>();
+    .maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  return data;
+  return data as CanvasConnectionSummaryRow | null;
 }
 
 function mapAssignmentRow(

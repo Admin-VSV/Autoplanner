@@ -9,6 +9,8 @@ dist/
 apps/mobile/dist/
 web-build/
 expo-env.d.ts
+expo-start*.log
+expo-web*.log
 apps/mobile/expo-start*.log
 apps/mobile/expo-web*.log
 tmp-web/

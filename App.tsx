@@ -29,6 +29,7 @@ import {
   getStudentSession,
   hasBackendConfig,
   hasPasswordRecoveryLink,
+  loadStudentProfileName,
   loadReminderPreferences,
   loadCalendarBackendSnapshot,
   loadBackendSnapshot,
@@ -38,12 +39,14 @@ import {
   registerDevicePushToken,
   saveReminderPreferences,
   saveCalendarFeedAndSync,
+  saveStudentProfileName,
   sendPasswordResetEmail,
   signInWithSocialProvider,
   signInStudent,
   signOutStudent,
   signUpStudent,
   subscribeToStudentAuthChanges,
+  updateStudentEmail,
   updateStudentPassword,
 } from './lib/backend';
 import type { SocialAuthProvider } from './lib/backend';
@@ -59,6 +62,11 @@ import {
   saveDirectCalendarWorkspace,
   type DirectCalendarWorkspace,
 } from './lib/directCalendarWorkspace';
+import {
+  loadCustomReminders,
+  saveCustomReminders,
+  type CustomReminder,
+} from './lib/customReminders';
 import { loadManualAssignments, saveManualAssignments } from './lib/manualAssignments';
 import { importAssignmentsFromCanvasPaste } from './lib/pasteImport';
 import { createStudyPlannerSnapshot } from './studyplanner/service';
@@ -77,7 +85,7 @@ Notifications.setNotificationHandler({
   }),
 });
 
-type PlannerScreen = 'home' | 'today' | 'upcoming' | 'signals' | 'reminders';
+type PlannerScreen = 'home' | 'today' | 'upcoming' | 'reminders';
 type Screen =
   | 'auth'
   | 'onboarding'
@@ -91,12 +99,6 @@ type DataMode = 'demo' | 'calendar' | 'live' | 'manual';
 type AuthMode = 'sign_in' | 'sign_up';
 type AuthState = 'checking' | 'signed_out' | 'signed_in' | 'demo';
 type CalendarConnectionMode = 'backend' | 'direct';
-type ClassSignal = {
-  name: string;
-  count: string;
-  note: string;
-  accent: string;
-};
 type UpcomingAssignment = {
   assignmentId: string;
   courseName: string;
@@ -112,6 +114,10 @@ type ManualAssignmentDraft = {
   title: string;
   dueAtInput: string;
   pointsPossibleInput: string;
+};
+type CustomReminderDraft = {
+  title: string;
+  remindAtInput: string;
 };
 
 const SECTION_TABS: Array<{
@@ -131,12 +137,6 @@ const SECTION_TABS: Array<{
     label: 'Upcoming assignments',
     kicker: 'Canvas feed',
     homeDescription: 'A calmer look at what is coming up next from Canvas.',
-  },
-  {
-    screen: 'signals',
-    label: 'Fast signals',
-    kicker: 'No clutter',
-    homeDescription: 'Quick class-by-class signals so you can scan what needs attention.',
   },
   {
     screen: 'reminders',
@@ -209,6 +209,10 @@ export default function App() {
   );
   const [authBusy, setAuthBusy] = useState(false);
   const [authBusyProvider, setAuthBusyProvider] = useState<SocialAuthProvider | null>(null);
+  const [accountNameDraft, setAccountNameDraft] = useState('');
+  const [accountEmailDraft, setAccountEmailDraft] = useState('');
+  const [accountMessage, setAccountMessage] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
   const [assignments, setAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [reminderHistory, setReminderHistory] = useState<typeof recentReminderHistory>([]);
@@ -238,6 +242,11 @@ export default function App() {
   const [hasRestoredRemoteSource, setHasRestoredRemoteSource] = useState(false);
   const [manualAssignments, setManualAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [hasLoadedManualAssignments, setHasLoadedManualAssignments] = useState(false);
+  const [customReminders, setCustomReminders] = useState<CustomReminder[]>([]);
+  const [hasLoadedCustomReminders, setHasLoadedCustomReminders] = useState(false);
+  const [loadedCustomReminderOwnerKey, setLoadedCustomReminderOwnerKey] = useState<string | null>(
+    null,
+  );
   const [directCalendarWorkspace, setDirectCalendarWorkspace] =
     useState<DirectCalendarWorkspace | null>(null);
   const [hasLoadedDirectCalendarWorkspace, setHasLoadedDirectCalendarWorkspace] = useState(false);
@@ -248,6 +257,11 @@ export default function App() {
     pointsPossibleInput: '',
   });
   const [manualMessage, setManualMessage] = useState('');
+  const [customReminderDraft, setCustomReminderDraft] = useState<CustomReminderDraft>({
+    title: '',
+    remindAtInput: '',
+  });
+  const [customReminderMessage, setCustomReminderMessage] = useState('');
   const [pasteImportText, setPasteImportText] = useState('');
   const [pasteImportMessage, setPasteImportMessage] = useState('');
   const displayStudentName = studentName.trim() || 'there';
@@ -288,6 +302,15 @@ export default function App() {
     setShowCanvasBackupOptions(false);
     setHasRestoredRemoteSource(false);
     setManualMessage('');
+    setCustomReminders([]);
+    setHasLoadedCustomReminders(false);
+    setLoadedCustomReminderOwnerKey(null);
+    setCustomReminderDraft({ title: '', remindAtInput: '' });
+    setCustomReminderMessage('');
+    setAccountNameDraft('');
+    setAccountEmailDraft('');
+    setAccountMessage('');
+    setAccountBusy(false);
     setPasteImportMessage('');
     setPasswordResetBusy(false);
     setPasswordResetMessage('');
@@ -299,10 +322,11 @@ export default function App() {
 
   const snapshot = useMemo(() => {
     const now = new Date();
-    const effectiveReminderHistory = dataMode === 'live' ? reminderHistory : recentReminderHistory;
-    const effectiveDailyPushCount = dataMode === 'live' ? dailyPushCount : 0;
+    const usesBackendReminderState = hasBackendConfig() && authState === 'signed_in';
+    const effectiveReminderHistory = usesBackendReminderState ? reminderHistory : recentReminderHistory;
+    const effectiveDailyPushCount = usesBackendReminderState ? dailyPushCount : 0;
     const effectiveMaxDailyPushes = notificationsEnabled
-      ? (dataMode === 'live' ? maxDailyPushes : 2)
+      ? (usesBackendReminderState ? maxDailyPushes : 2)
       : 0;
 
     return createStudyPlannerSnapshot(assignments, {
@@ -312,14 +336,11 @@ export default function App() {
       dailyPushCount: effectiveDailyPushCount,
       maxDailyPushes: effectiveMaxDailyPushes,
     });
-  }, [assignments, dailyPushCount, dataMode, lastSyncAt, maxDailyPushes, notificationsEnabled, reminderHistory]);
+  }, [assignments, authState, dailyPushCount, lastSyncAt, maxDailyPushes, notificationsEnabled, reminderHistory]);
 
   const selectedTask =
     snapshot.topThree.find((task) => task.assignmentId === selectedTaskId) ?? null;
-  const classSignals = useMemo(
-    () => buildClassSummary(snapshot.rankedAssignments),
-    [snapshot.rankedAssignments],
-  );
+  const customReminderOwnerKey = authSession?.user.id ?? 'demo';
   const upcomingAssignments = useMemo(
     () => buildUpcomingAssignments(assignments),
     [assignments],
@@ -382,6 +403,13 @@ export default function App() {
     });
   }
 
+  function resetCustomReminderDraft() {
+    setCustomReminderDraft({
+      title: '',
+      remindAtInput: '',
+    });
+  }
+
   useEffect(() => {
     let active = true;
 
@@ -428,6 +456,42 @@ export default function App() {
   }, [hasLoadedManualAssignments, manualAssignments]);
 
   useEffect(() => {
+    let active = true;
+
+    async function restoreCustomReminders() {
+      setHasLoadedCustomReminders(false);
+      setLoadedCustomReminderOwnerKey(null);
+      const storedReminders = await loadCustomReminders(customReminderOwnerKey);
+      if (!active) {
+        return;
+      }
+
+      setCustomReminders(storedReminders);
+      setLoadedCustomReminderOwnerKey(customReminderOwnerKey);
+      setHasLoadedCustomReminders(true);
+    }
+
+    void restoreCustomReminders();
+
+    return () => {
+      active = false;
+    };
+  }, [customReminderOwnerKey]);
+
+  useEffect(() => {
+    if (!hasLoadedCustomReminders || loadedCustomReminderOwnerKey !== customReminderOwnerKey) {
+      return;
+    }
+
+    void saveCustomReminders(customReminderOwnerKey, customReminders);
+  }, [
+    customReminderOwnerKey,
+    customReminders,
+    hasLoadedCustomReminders,
+    loadedCustomReminderOwnerKey,
+  ]);
+
+  useEffect(() => {
     if (!hasLoadedDirectCalendarWorkspace || !directCalendarWorkspace) {
       return;
     }
@@ -468,6 +532,7 @@ export default function App() {
         }
 
         setAuthSession(existingSession);
+        setAccountEmailDraft(existingSession?.user.email ?? '');
         setAuthState(existingSession ? 'signed_in' : 'signed_out');
         if (existingSession && startedFromRecoveryLink) {
           setIsPasswordRecoveryFlow(true);
@@ -503,6 +568,7 @@ export default function App() {
       }
 
       setAuthSession(session);
+      setAccountEmailDraft(session?.user.email ?? '');
       setAuthState(session ? 'signed_in' : 'signed_out');
 
       if (event === 'PASSWORD_RECOVERY' && session) {
@@ -601,10 +667,11 @@ export default function App() {
 
     async function restoreRemoteSource() {
       try {
-        const [calendarResult, liveResult, reminderPreferencesResult] = await Promise.allSettled([
+        const [calendarResult, liveResult, reminderPreferencesResult, profileNameResult] = await Promise.allSettled([
           loadCalendarBackendSnapshot(),
           loadBackendSnapshot(),
           loadReminderPreferences(),
+          loadStudentProfileName(),
         ]);
 
         if (!active) {
@@ -615,6 +682,12 @@ export default function App() {
 
         if (reminderPreferencesResult.status === 'fulfilled') {
           applyReminderPreferences(reminderPreferencesResult.value);
+        }
+
+        if (profileNameResult.status === 'fulfilled') {
+          const profileName = profileNameResult.value.trim();
+          setStudentName(profileName);
+          setAccountNameDraft(profileName);
         }
 
         if (liveResult.status === 'fulfilled') {
@@ -780,30 +853,20 @@ export default function App() {
       setAuthMessage('');
 
       if (authMode === 'sign_up') {
-        const result = await signUpStudent(trimmedEmail, authPassword);
-
-        if (!result.session && result.needsEmailConfirmation) {
-          setAuthMode('sign_in');
-          setAuthPassword('');
-          setAuthConfirmPassword('');
-          setAuthMessageTone('success');
-          setAuthMessage(
-            `We sent a verification link to ${trimmedEmail}. Open that email first, then sign in here.`,
-          );
-          return;
-        }
-
-        setAuthSession(result.session);
-        setAuthState('signed_in');
-        setHasRestoredRemoteSource(false);
-        setScreen('onboarding');
+        await signUpStudent(trimmedEmail, authPassword);
+        setAuthMode('sign_in');
+        setAuthPassword('');
+        setAuthConfirmPassword('');
         setAuthMessageTone('success');
-        setAuthMessage("Account created. Let's set up your Study Planner.");
+        setAuthMessage(
+          `We sent a verification link to ${trimmedEmail}. Open that email first, then sign in here.`,
+        );
         return;
       }
 
       const session = await signInStudent(trimmedEmail, authPassword);
       setAuthSession(session);
+      setAccountEmailDraft(session.user.email ?? trimmedEmail);
       setAuthState('signed_in');
       setHasRestoredRemoteSource(false);
       setScreen('onboarding');
@@ -830,6 +893,7 @@ export default function App() {
 
       if (session) {
         setAuthSession(session);
+        setAccountEmailDraft(session.user.email ?? '');
         setAuthState('signed_in');
         setHasRestoredRemoteSource(false);
         setScreen('onboarding');
@@ -975,6 +1039,70 @@ export default function App() {
     }
   }
 
+  async function handleStudentNameContinue() {
+    const nextName = studentName.trim();
+    setAccountNameDraft(nextName);
+
+    if (hasBackendConfig() && authSession && nextName) {
+      try {
+        await saveStudentProfileName(nextName);
+      } catch (error) {
+        setAccountMessage(
+          error instanceof Error
+            ? error.message
+            : 'Could not save your name yet. You can update it in Settings.',
+        );
+      }
+    }
+
+    setScreen('connect');
+  }
+
+  async function handleSaveAccountName() {
+    const nextName = accountNameDraft.trim();
+
+    if (!nextName) {
+      setAccountMessage('Add a display name before saving.');
+      return;
+    }
+
+    try {
+      setAccountBusy(true);
+      setAccountMessage('');
+      const savedName = hasBackendConfig() && authSession
+        ? await saveStudentProfileName(nextName)
+        : nextName;
+      setStudentName(savedName);
+      setAccountNameDraft(savedName);
+      setAccountMessage('Name saved.');
+    } catch (error) {
+      setAccountMessage(error instanceof Error ? error.message : 'Could not save your name.');
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function handleSaveAccountEmail() {
+    const nextEmail = accountEmailDraft.trim().toLowerCase();
+
+    if (!nextEmail) {
+      setAccountMessage('Add an email before saving.');
+      return;
+    }
+
+    try {
+      setAccountBusy(true);
+      setAccountMessage('');
+      const savedEmail = await updateStudentEmail(nextEmail);
+      setAccountEmailDraft(savedEmail);
+      setAccountMessage('Email update started. Check your inbox if Supabase asks you to confirm it.');
+    } catch (error) {
+      setAccountMessage(error instanceof Error ? error.message : 'Could not update your email.');
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
   async function handleNotificationsChange(value: boolean) {
     setNotificationsEnabled(value);
 
@@ -1026,6 +1154,13 @@ export default function App() {
     value: ManualAssignmentDraft[K],
   ) {
     setManualDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function handleCustomReminderDraftChange<K extends keyof CustomReminderDraft>(
+    key: K,
+    value: CustomReminderDraft[K],
+  ) {
+    setCustomReminderDraft((current) => ({ ...current, [key]: value }));
   }
 
   function handleAddManualAssignment() {
@@ -1086,6 +1221,42 @@ export default function App() {
       setAssignments(INITIAL_ASSIGNMENTS.map((assignment) => ({ ...assignment })));
       setLastSyncAt(new Date().toISOString());
     }
+  }
+
+  function handleAddCustomReminder() {
+    const title = customReminderDraft.title.trim();
+
+    if (!title) {
+      setCustomReminderMessage('Add a reminder title first.');
+      return;
+    }
+
+    const remindAt = parseManualDueAtInput(customReminderDraft.remindAtInput);
+    if (!remindAt) {
+      setCustomReminderMessage('Use a reminder time like 2026-04-22 18:00 or 2026-04-22.');
+      return;
+    }
+
+    const nextReminder: CustomReminder = {
+      id: `custom-reminder-${Date.now()}`,
+      title,
+      remindAt,
+      createdAt: new Date().toISOString(),
+    };
+
+    setCustomReminders((current) =>
+      [...current, nextReminder].sort(
+        (left, right) =>
+          new Date(left.remindAt).getTime() - new Date(right.remindAt).getTime(),
+      ),
+    );
+    resetCustomReminderDraft();
+    setCustomReminderMessage(`${title} reminder added.`);
+  }
+
+  function handleDeleteCustomReminder(id: string) {
+    setCustomReminders((current) => current.filter((reminder) => reminder.id !== id));
+    setCustomReminderMessage('Reminder removed.');
   }
 
   function handlePasteImport() {
@@ -1574,7 +1745,9 @@ export default function App() {
         <OnboardingScreen
           studentName={studentName}
           onStudentNameChange={setStudentName}
-          onContinue={() => setScreen('connect')}
+          onContinue={() => {
+            void handleStudentNameContinue();
+          }}
         />
       </SafeAreaView>
     );
@@ -1616,6 +1789,10 @@ export default function App() {
         <View style={styles.backgroundOrbBottom} />
         <SettingsScreen
           accountEmail={authSession?.user.email ?? null}
+          accountNameDraft={accountNameDraft}
+          accountEmailDraft={accountEmailDraft}
+          accountMessage={accountMessage}
+          accountBusy={accountBusy}
           notificationsEnabled={notificationsEnabled}
           canvasDomain={canvasDomain}
           canvasDomainInput={canvasDomainInput}
@@ -1639,6 +1816,14 @@ export default function App() {
           passwordResetTone={passwordResetTone}
           onCanvasDomainChange={setCanvasDomainInput}
           onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
+          onAccountNameChange={setAccountNameDraft}
+          onAccountEmailChange={setAccountEmailDraft}
+          onSaveAccountName={() => {
+            void handleSaveAccountName();
+          }}
+          onSaveAccountEmail={() => {
+            void handleSaveAccountEmail();
+          }}
           onCalendarFeedUrlChange={setCalendarFeedUrl}
           onConnectApi={handleCanvasApiConnect}
           onToggleBackupOptions={() => setShowCanvasBackupOptions((current) => !current)}
@@ -1678,7 +1863,6 @@ export default function App() {
           syncMessage={syncMessage}
           calendarEvents={calendarEvents}
           upcomingAssignments={upcomingAssignments}
-          classSignals={classSignals}
           onOpenSection={(nextScreen) => setScreen(nextScreen)}
           onOpenTutorial={() => setScreen('tutorial')}
           onRefresh={handleRefresh}
@@ -1753,25 +1937,6 @@ export default function App() {
     );
   }
 
-  if (screen === 'signals') {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
-        <View style={styles.backgroundOrbTop} />
-        <View style={styles.backgroundOrbBottom} />
-        <SignalsScreen
-          snapshot={snapshot}
-          classSignals={classSignals}
-          dataMode={dataMode}
-          calendarConnectionMode={calendarConnectionMode}
-          onNavigate={setScreen}
-          onRefresh={handleRefresh}
-          onOpenSettings={() => setScreen('settings')}
-        />
-      </SafeAreaView>
-    );
-  }
-
   if (screen === 'reminders') {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -1781,7 +1946,13 @@ export default function App() {
         <RemindersScreen
           snapshot={snapshot}
           notificationsEnabled={notificationsEnabled}
+          customReminders={customReminders}
+          customReminderDraft={customReminderDraft}
+          customReminderMessage={customReminderMessage}
           onNavigate={setScreen}
+          onCustomReminderDraftChange={handleCustomReminderDraftChange}
+          onAddCustomReminder={handleAddCustomReminder}
+          onDeleteCustomReminder={handleDeleteCustomReminder}
           onRefresh={handleRefresh}
           onOpenSettings={() => setScreen('settings')}
         />
@@ -1803,7 +1974,6 @@ export default function App() {
         syncMessage={syncMessage}
         calendarEvents={calendarEvents}
         upcomingAssignments={upcomingAssignments}
-        classSignals={classSignals}
         onOpenSection={(nextScreen) => setScreen(nextScreen)}
         onOpenTutorial={() => setScreen('tutorial')}
         onRefresh={handleRefresh}
@@ -2309,7 +2479,6 @@ function HomeScreen({
   syncMessage,
   calendarEvents,
   upcomingAssignments,
-  classSignals,
   onOpenSection,
   onOpenTutorial,
   onRefresh,
@@ -2323,7 +2492,6 @@ function HomeScreen({
   syncMessage: string;
   calendarEvents: CalendarEvent[];
   upcomingAssignments: UpcomingAssignment[];
-  classSignals: ClassSignal[];
   onOpenSection: (screen: Exclude<PlannerScreen, 'home'>) => void;
   onOpenTutorial: () => void;
   onRefresh: () => void;
@@ -2341,8 +2509,8 @@ function HomeScreen({
         <Text style={styles.eyebrow}>HOME BASE</Text>
         <Text style={styles.heroTitle}>Choose the view that matches your headspace.</Text>
         <Text style={styles.heroBody}>
-          One calm place for what matters today, what is coming up, the fast signals,
-          and the reminders worth sending.
+          One calm place for what matters today, what is coming up, and the
+          reminders worth sending.
         </Text>
 
         <View style={styles.modePill}>
@@ -2379,7 +2547,7 @@ function HomeScreen({
       <SectionTabs currentScreen={null} onNavigate={onOpenSection} />
 
       <Text style={styles.homeTabHint}>
-        Tap any section above to jump straight in, or use the cards below if you want
+        Tap a view above to jump straight in, or use the cards below if you want
         more context first.
       </Text>
 
@@ -2399,14 +2567,6 @@ function HomeScreen({
           value={String(calendarEvents.length || upcomingAssignments.length)}
           detail={nextUpcoming ? nextUpcoming.title : 'Nothing upcoming yet'}
           onPress={() => onOpenSection('upcoming')}
-        />
-        <HomeShortcutCard
-          kicker="No clutter"
-          title="Fast signals"
-          body="Quick class-by-class signals so you can scan what needs attention."
-          value={String(classSignals.length)}
-          detail={classSignals[0]?.name ?? 'No class signal yet'}
-          onPress={() => onOpenSection('signals')}
         />
         <HomeShortcutCard
           kicker="Useful nudges"
@@ -2502,12 +2662,8 @@ function TutorialScreen({
           detail="Shows the calmer full list of what is coming up from the Canvas feed."
         />
         <TutorialStepCard
-          label="Fast signals"
-          detail="Gives the quick class-by-class scan so students can spot where the pressure is building."
-        />
-        <TutorialStepCard
           label="Reminders"
-          detail="Shows the nudges the app thinks are worth sending, without cluttering everything else."
+          detail="Shows app-suggested nudges and lets students add their own reminders."
         />
       </View>
 
@@ -2523,8 +2679,8 @@ function TutorialScreen({
           detail="Use this when Canvas has not caught up yet but the student already turned it in."
         />
         <TutorialStepCard
-          label="Tabs across the top"
-          detail="Once you are inside a section, the top tabs let you jump between views without returning home first."
+          label="View switcher"
+          detail="Once you are inside a section, the view switcher lets you jump between views without returning home first."
         />
       </View>
 
@@ -2775,122 +2931,36 @@ function UpcomingAssignmentsScreen({
   );
 }
 
-function SignalsScreen({
-  snapshot,
-  classSignals,
-  dataMode,
-  calendarConnectionMode,
-  onNavigate,
-  onRefresh,
-  onOpenSettings,
-}: {
-  snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
-  classSignals: ClassSignal[];
-  dataMode: DataMode;
-  calendarConnectionMode: CalendarConnectionMode;
-  onNavigate: (screen: Screen) => void;
-  onRefresh: () => void;
-  onOpenSettings: () => void;
-}) {
-  return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-      <PlannerHeader title="Fast signals" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
-
-      <View style={styles.heroCard}>
-        <Text style={styles.eyebrow}>NO CLUTTER</Text>
-        <Text style={styles.heroTitle}>Fast signals without the clutter.</Text>
-        <Text style={styles.heroBody}>
-          This is the quick scan view. Which classes are active, which one feels loudest,
-          and whether your sync still looks trustworthy.
-        </Text>
-
-        <View style={styles.metricsRow}>
-          <MetricCard
-            label="Classes"
-            value={String(classSignals.length)}
-            detail="in play"
-          />
-          <MetricCard
-            label="Freshness"
-            value={describeFreshness(snapshot.meta.syncFreshness).split('.')[0]}
-            detail="sync trust"
-          />
-          <MetricCard
-            label="Source"
-            value={
-              dataMode === 'calendar'
-                ? 'Feed'
-                : dataMode === 'live'
-                  ? 'Live'
-                  : dataMode === 'manual'
-                    ? 'Manual'
-                    : 'Demo'
-            }
-            detail={
-              dataMode === 'calendar' && calendarConnectionMode === 'direct'
-                ? 'device mode'
-                : 'current mode'
-            }
-          />
-        </View>
-
-        <View style={styles.featurePillRow}>
-          <FeaturePill text={describeModeSource(dataMode, calendarConnectionMode)} />
-          <FeaturePill text={describeModeConfidence(dataMode, calendarConnectionMode)} />
-        </View>
-      </View>
-
-      <SectionTabs currentScreen="signals" onNavigate={onNavigate} />
-
-      <View style={styles.panelCard}>
-        <Text style={styles.settingTitle}>Quick read</Text>
-        <Text style={styles.settingDetail}>
-          {classSignals.length > 0
-            ? `${classSignals[0].name} is the loudest signal right now.`
-            : snapshot.emptyState?.detail ?? 'No strong class signal right now.'}
-        </Text>
-      </View>
-
-      <View style={styles.classGrid}>
-        {classSignals.length > 0 ? (
-          classSignals.map((item) => (
-            <View key={item.name} style={styles.classCard}>
-              <View style={[styles.classAccent, { backgroundColor: item.accent }]} />
-              <Text style={styles.className}>{item.name}</Text>
-              <Text style={styles.classGrade}>{item.count}</Text>
-              <Text style={styles.classNote}>{item.note}</Text>
-            </View>
-          ))
-        ) : (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>Signals will show up here once work lands.</Text>
-            <Text style={styles.emptyBody}>
-              Connect or refresh Canvas to build the class-by-class scan view.
-            </Text>
-          </View>
-        )}
-      </View>
-
-      <Pressable style={styles.primaryButtonInline} onPress={onRefresh}>
-        <Text style={styles.primaryButtonText}>Refresh Canvas</Text>
-      </Pressable>
-    </ScrollView>
-  );
-}
-
 function RemindersScreen({
   snapshot,
   notificationsEnabled,
+  customReminders,
+  customReminderDraft,
+  customReminderMessage,
   onNavigate,
+  onCustomReminderDraftChange,
+  onAddCustomReminder,
+  onDeleteCustomReminder,
   onRefresh,
   onOpenSettings,
 }: {
   snapshot: ReturnType<typeof createStudyPlannerSnapshot>;
   notificationsEnabled: boolean;
+  customReminders: CustomReminder[];
+  customReminderDraft: CustomReminderDraft;
+  customReminderMessage: string;
   onNavigate: (screen: Screen) => void;
+  onCustomReminderDraftChange: <K extends keyof CustomReminderDraft>(
+    key: K,
+    value: CustomReminderDraft[K],
+  ) => void;
+  onAddCustomReminder: () => void;
+  onDeleteCustomReminder: (id: string) => void;
   onRefresh: () => void;
   onOpenSettings: () => void;
 }) {
+  const quietRecommendations = snapshot.topThree.slice(0, 3);
+
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
       <PlannerHeader title="Reminders" onOpenHome={() => onNavigate('home')} onOpenSettings={onOpenSettings} />
@@ -2937,10 +3007,80 @@ function RemindersScreen({
               <Text style={styles.reminderCopy}>{reminder.message}</Text>
             </View>
           ))
+        ) : quietRecommendations.length > 0 ? (
+          <View style={styles.recommendationStack}>
+            <Text style={styles.settingTitle}>No push should fire, but these are still worth doing.</Text>
+            <Text style={styles.settingDetail}>
+              Reminders stay quiet until timing and confidence are right. These are the
+              best recommendations to work from without sending a notification.
+            </Text>
+            {quietRecommendations.map((task, index) => (
+              <RecommendationInsightCard
+                key={task.assignmentId}
+                rank={index + 1}
+                title={task.title}
+                detail={`${task.courseName} | ${formatBucket(task.bucket)} | ${formatCalendarTime(task.dueAt)}`}
+                body={task.explanation}
+              />
+            ))}
+          </View>
+        ) : (
+          <View style={styles.recommendationStack}>
+            <Text style={styles.settingTitle}>No recommendation is ready yet.</Text>
+            <Text style={styles.reminderEmpty}>
+              Add or refresh Canvas so Study Planner can rank real assignments instead
+              of showing an empty reminder page.
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.panelCard}>
+        <Text style={styles.settingTitle}>Add your own reminder</Text>
+        <Text style={styles.settingDetail}>
+          Add personal reminders for things Canvas does not know about, like
+          asking a teacher, bringing a notebook, or starting a review session.
+        </Text>
+        <View style={styles.customReminderForm}>
+          <TextInput
+            value={customReminderDraft.title}
+            onChangeText={(value) => onCustomReminderDraftChange('title', value)}
+            placeholder="Reminder title"
+            placeholderTextColor="#9C8D7D"
+            style={styles.input}
+          />
+          <TextInput
+            value={customReminderDraft.remindAtInput}
+            onChangeText={(value) => onCustomReminderDraftChange('remindAtInput', value)}
+            placeholder="Reminder time, like 2026-04-22 18:00"
+            placeholderTextColor="#9C8D7D"
+            style={styles.input}
+          />
+          <Pressable style={styles.primaryButtonInline} onPress={onAddCustomReminder}>
+            <Text style={styles.primaryButtonText}>Add reminder</Text>
+          </Pressable>
+        </View>
+        {customReminderMessage ? (
+          <Text style={styles.settingDetail}>{customReminderMessage}</Text>
+        ) : null}
+      </View>
+
+      <View style={styles.panelCard}>
+        <Text style={styles.settingTitle}>Your reminders</Text>
+        {customReminders.length > 0 ? (
+          <View style={styles.recommendationStack}>
+            {customReminders.map((reminder) => (
+              <CustomReminderCard
+                key={reminder.id}
+                reminder={reminder}
+                onDelete={() => onDeleteCustomReminder(reminder.id)}
+              />
+            ))}
+          </View>
         ) : (
           <Text style={styles.reminderEmpty}>
-            No reminder should fire right now. That keeps the app quiet until it can be
-            useful again.
+            No custom reminders yet. Add one above when you need a personal nudge
+            outside the Canvas feed.
           </Text>
         )}
       </View>
@@ -2954,6 +3094,10 @@ function RemindersScreen({
 
 function SettingsScreen({
   accountEmail,
+  accountNameDraft,
+  accountEmailDraft,
+  accountMessage,
+  accountBusy,
   notificationsEnabled,
   canvasDomain,
   canvasDomainInput,
@@ -2977,6 +3121,10 @@ function SettingsScreen({
   passwordResetTone,
   onCanvasDomainChange,
   onCanvasApiAccessKeyChange,
+  onAccountNameChange,
+  onAccountEmailChange,
+  onSaveAccountName,
+  onSaveAccountEmail,
   onCalendarFeedUrlChange,
   onConnectApi,
   onToggleBackupOptions,
@@ -2994,6 +3142,10 @@ function SettingsScreen({
   onSignOut,
 }: {
   accountEmail: string | null;
+  accountNameDraft: string;
+  accountEmailDraft: string;
+  accountMessage: string;
+  accountBusy: boolean;
   notificationsEnabled: boolean;
   canvasDomain: string;
   canvasDomainInput: string;
@@ -3017,6 +3169,10 @@ function SettingsScreen({
   passwordResetTone: 'info' | 'warning' | 'success';
   onCanvasDomainChange: (value: string) => void;
   onCanvasApiAccessKeyChange: (value: string) => void;
+  onAccountNameChange: (value: string) => void;
+  onAccountEmailChange: (value: string) => void;
+  onSaveAccountName: () => void;
+  onSaveAccountEmail: () => void;
   onCalendarFeedUrlChange: (value: string) => void;
   onConnectApi: () => void;
   onToggleBackupOptions: () => void;
@@ -3069,6 +3225,44 @@ function SettingsScreen({
           <Text style={styles.settingDetail}>
             {accountEmail ? `Signed in as ${accountEmail}` : 'Signed in to your Study Planner account'}
           </Text>
+          <Text style={styles.inputLabel}>Display name</Text>
+          <TextInput
+            value={accountNameDraft}
+            onChangeText={onAccountNameChange}
+            autoCapitalize="words"
+            placeholder="Your name"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+            editable={!accountBusy}
+          />
+          <Pressable
+            style={[styles.secondaryButtonWide, accountBusy && styles.primaryButtonDisabled]}
+            onPress={onSaveAccountName}
+            disabled={accountBusy}
+          >
+            <Text style={styles.secondaryButtonText}>Save name</Text>
+          </Pressable>
+          <Text style={styles.inputLabel}>Account email</Text>
+          <TextInput
+            value={accountEmailDraft}
+            onChangeText={onAccountEmailChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            placeholder="you@example.com"
+            placeholderTextColor="#8C7A69"
+            style={styles.input}
+            editable={!accountBusy}
+          />
+          <Pressable
+            style={[styles.secondaryButtonWide, accountBusy && styles.primaryButtonDisabled]}
+            onPress={onSaveAccountEmail}
+            disabled={accountBusy}
+          >
+            <Text style={styles.secondaryButtonText}>Save email</Text>
+          </Pressable>
+          {accountMessage ? <Text style={styles.settingDetail}>{accountMessage}</Text> : null}
         </View>
 
         <View style={styles.settingDivider} />
@@ -3503,30 +3697,52 @@ function SectionTabs({
   currentScreen?: Exclude<PlannerScreen, 'home'> | null;
   onNavigate: (screen: Exclude<PlannerScreen, 'home'>) => void;
 }) {
+  const isCompact = Boolean(currentScreen);
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.tabRow}
-    >
+    <View style={[styles.viewSwitcherCard, isCompact && styles.viewSwitcherCardCompact]}>
+      <View style={[styles.viewSwitcherRail, isCompact && styles.viewSwitcherRailCompact]} />
       {SECTION_TABS.map((tab) => {
         const isActive = currentScreen ? tab.screen === currentScreen : false;
 
         return (
           <Pressable
             key={tab.screen}
-            style={[styles.tabButton, isActive && styles.tabButtonActive]}
+            style={[
+              styles.viewSwitchItem,
+              isCompact && styles.viewSwitchItemCompact,
+              isActive && styles.viewSwitchItemActive,
+            ]}
             onPress={() => onNavigate(tab.screen)}
           >
-            <Text
-              style={[styles.tabButtonText, isActive && styles.tabButtonTextActive]}
-            >
-              {tab.label}
+            <View style={[styles.viewSwitchDot, isActive && styles.viewSwitchDotActive]} />
+            <View style={styles.viewSwitchCopy}>
+              <Text
+                style={[styles.viewSwitchTitle, isActive && styles.viewSwitchTitleActive]}
+              >
+                {tab.label}
+              </Text>
+              {isCompact ? (
+                <Text
+                  style={[styles.viewSwitchKicker, isActive && styles.viewSwitchDetailActive]}
+                >
+                  {tab.kicker}
+                </Text>
+              ) : (
+                <Text
+                  style={[styles.viewSwitchDetail, isActive && styles.viewSwitchDetailActive]}
+                >
+                  {tab.homeDescription}
+                </Text>
+              )}
+            </View>
+            <Text style={[styles.viewSwitchAction, isActive && styles.viewSwitchActionActive]}>
+              {isActive ? 'Now' : 'Go'}
             </Text>
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -3561,6 +3777,53 @@ function HomeShortcutCard({
   );
 }
 
+function RecommendationInsightCard({
+  rank,
+  title,
+  detail,
+  body,
+}: {
+  rank: number;
+  title: string;
+  detail: string;
+  body: string;
+}) {
+  return (
+    <View style={styles.recommendationInsightCard}>
+      <View style={styles.recommendationRank}>
+        <Text style={styles.recommendationRankText}>{rank}</Text>
+      </View>
+      <View style={styles.recommendationCopy}>
+        <Text style={styles.recommendationTitle}>{title}</Text>
+        <Text style={styles.recommendationDetail}>{detail}</Text>
+        <Text style={styles.recommendationBody}>{body}</Text>
+      </View>
+    </View>
+  );
+}
+
+function CustomReminderCard({
+  reminder,
+  onDelete,
+}: {
+  reminder: CustomReminder;
+  onDelete: () => void;
+}) {
+  return (
+    <View style={styles.customReminderCard}>
+      <View style={styles.recommendationCopy}>
+        <Text style={styles.recommendationTitle}>{reminder.title}</Text>
+        <Text style={styles.recommendationDetail}>
+          Remind me {formatCalendarTime(reminder.remindAt)}
+        </Text>
+      </View>
+      <Pressable style={styles.secondaryButtonTight} onPress={onDelete}>
+        <Text style={styles.secondaryButtonText}>Delete</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function UpcomingItemCard({
   title,
   subtitle,
@@ -3572,12 +3835,14 @@ function UpcomingItemCard({
   dueText: string;
   linkUrl?: string | null;
 }) {
+  const canOpenLink = isSafeExternalLink(linkUrl);
+
   return (
     <View style={styles.upcomingItemCard}>
       <Text style={styles.upcomingItemTitle}>{title}</Text>
       <Text style={styles.upcomingItemSubtitle}>{subtitle}</Text>
       <Text style={styles.upcomingItemTime}>{dueText}</Text>
-      {linkUrl ? (
+      {canOpenLink ? (
         <Pressable
           style={styles.inlineTextButton}
           onPress={() => {
@@ -3775,6 +4040,8 @@ function TaskDetailCard({
   onSubmitted: () => void;
   onOpenCanvas: () => void;
 }) {
+  const canOpenCanvas = isSafeExternalLink(task.canvasUrl);
+
   return (
     <View style={styles.detailCard}>
       <View style={styles.detailHeader}>
@@ -3805,7 +4072,7 @@ function TaskDetailCard({
         <Pressable style={styles.secondaryButtonTight} onPress={onSubmitted}>
           <Text style={styles.secondaryButtonText}>{getSecondaryOverrideLabel(task)}</Text>
         </Pressable>
-        {task.canvasUrl ? (
+        {canOpenCanvas ? (
           <Pressable style={styles.secondaryButtonTight} onPress={onOpenCanvas}>
             <Text style={styles.secondaryButtonText}>Open in Canvas</Text>
           </Pressable>
@@ -3958,7 +4225,7 @@ function delay(ms: number) {
 }
 
 async function openCanvasLink(url: string | null) {
-  if (!url) {
+  if (!isSafeExternalLink(url)) {
     return;
   }
 
@@ -4006,6 +4273,19 @@ function isNotificationPermissionGranted(
     || iosStatus === Notifications.IosAuthorizationStatus.AUTHORIZED
     || iosStatus === Notifications.IosAuthorizationStatus.PROVISIONAL
     || iosStatus === Notifications.IosAuthorizationStatus.EPHEMERAL;
+}
+
+function isSafeExternalLink(url: string | null | undefined): url is string {
+  if (!url) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 function formatBucket(bucket: RankedAssignment['bucket']) {
@@ -4219,30 +4499,6 @@ function toneForBucket(bucket: RankedAssignment['bucket']) {
   }
 
   return toneStyles.rose;
-}
-
-function buildClassSummary(assignments: RankedAssignment[]): ClassSignal[] {
-  const palette = ['#2F7F6D', '#C48A2C', '#B85C52', '#4D6BCB', '#7C5DA6'];
-  const map = new Map<string, ClassSignal>();
-
-  assignments.forEach((assignment, index) => {
-    if (!map.has(assignment.courseId)) {
-      map.set(assignment.courseId, {
-        name: assignment.courseName,
-        count: '0 active',
-        note: assignment.explanation,
-        accent: palette[index % palette.length],
-      });
-    }
-
-    const item = map.get(assignment.courseId);
-    if (item) {
-      const currentCount = Number(item.count.split(' ')[0]);
-      item.count = `${currentCount + 1} active`;
-    }
-  });
-
-  return Array.from(map.values());
 }
 
 function buildSyncBanner(
@@ -4659,6 +4915,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#EFE4D5',
     borderRadius: 16,
     paddingHorizontal: 18,
+    paddingVertical: 12,
     justifyContent: 'center',
     minWidth: 110,
     alignItems: 'center',
@@ -4758,6 +5015,62 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
+  recommendationStack: {
+    gap: 12,
+  },
+  recommendationInsightCard: {
+    flexDirection: 'row',
+    gap: 12,
+    backgroundColor: '#F3ECE2',
+    borderRadius: 16,
+    padding: 14,
+  },
+  recommendationRank: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#21352C',
+  },
+  recommendationRankText: {
+    color: '#F9F3EA',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  recommendationCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  recommendationTitle: {
+    color: '#1A241E',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+  },
+  recommendationDetail: {
+    color: '#877664',
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  recommendationBody: {
+    color: '#645749',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  customReminderForm: {
+    gap: 10,
+  },
+  customReminderCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F3ECE2',
+    borderRadius: 16,
+    padding: 14,
+  },
   banner: {
     marginTop: 2,
     borderRadius: 18,
@@ -4805,26 +5118,106 @@ const styles = StyleSheet.create({
     marginTop: 10,
     gap: 4,
   },
-  tabRow: {
-    gap: 10,
-    paddingRight: 20,
+  viewSwitcherCard: {
+    position: 'relative',
+    backgroundColor: '#FCFAF6',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#E7DDCF',
+    padding: 8,
+    gap: 4,
+    overflow: 'hidden',
   },
-  tabButton: {
-    backgroundColor: '#EFE4D5',
-    borderRadius: 999,
-    paddingHorizontal: 16,
+  viewSwitcherCardCompact: {
+    borderRadius: 18,
+    padding: 6,
+    gap: 2,
+  },
+  viewSwitcherRail: {
+    position: 'absolute',
+    left: 22,
+    top: 20,
+    bottom: 20,
+    width: 3,
+    borderRadius: 3,
+    backgroundColor: '#D8C9B7',
+  },
+  viewSwitcherRailCompact: {
+    left: 19,
+    top: 16,
+    bottom: 16,
+  },
+  viewSwitchItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 18,
+    paddingHorizontal: 12,
     paddingVertical: 12,
+    minHeight: 74,
   },
-  tabButtonActive: {
+  viewSwitchItemCompact: {
+    minHeight: 50,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 14,
+  },
+  viewSwitchItemActive: {
     backgroundColor: '#21352C',
   },
-  tabButtonText: {
-    color: '#5C4D3F',
-    fontSize: 13,
-    fontWeight: '700',
+  viewSwitchDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 999,
+    borderWidth: 3,
+    borderColor: '#FCFAF6',
+    backgroundColor: '#BFAE99',
+    shadowColor: '#2F2218',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
-  tabButtonTextActive: {
-    color: '#F9F3EA',
+  viewSwitchDotActive: {
+    backgroundColor: '#F6E6C8',
+    borderColor: '#21352C',
+  },
+  viewSwitchCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  viewSwitchTitle: {
+    color: '#1C251F',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+  },
+  viewSwitchTitleActive: {
+    color: '#FCFAF6',
+  },
+  viewSwitchDetail: {
+    color: '#6B5C4E',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  viewSwitchKicker: {
+    color: '#877664',
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+  },
+  viewSwitchDetailActive: {
+    color: '#EADFCC',
+  },
+  viewSwitchAction: {
+    color: '#877664',
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  viewSwitchActionActive: {
+    color: '#F6E6C8',
   },
   sectionKicker: {
     color: '#877664',
@@ -4985,42 +5378,6 @@ const styles = StyleSheet.create({
     color: '#F2EBDF',
     fontSize: 12,
     fontWeight: '700',
-  },
-  classGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  classCard: {
-    width: '48%',
-    backgroundColor: '#FCFAF6',
-    borderRadius: 24,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E7DDCF',
-    gap: 8,
-  },
-  classAccent: {
-    width: 40,
-    height: 5,
-    borderRadius: 999,
-  },
-  className: {
-    color: '#685847',
-    fontSize: 13,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-    fontWeight: '700',
-  },
-  classGrade: {
-    color: '#17211B',
-    fontSize: 24,
-    fontWeight: '800',
-  },
-  classNote: {
-    color: '#655949',
-    fontSize: 13,
-    lineHeight: 19,
   },
   panelCard: {
     backgroundColor: '#FCFAF6',
