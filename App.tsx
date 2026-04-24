@@ -211,8 +211,11 @@ const CANVAS_LINK_TUTORIAL_STEPS = [
 ] as const;
 
 const BRAND_TILE = require('./assets/brand/logo-tile.png');
+const BRAND_MARK = require('./assets/brand/logo-mark.png');
 
 export default function App() {
+  const [showLaunchScreen, setShowLaunchScreen] = useState(true);
+  const [showLaunchTitle, setShowLaunchTitle] = useState(false);
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('');
   const [canvasDomainInput, setCanvasDomainInput] = useState('');
@@ -315,6 +318,20 @@ export default function App() {
   );
   const shouldShowCanvasBackupOptions =
     showCanvasBackupOptions || !hasBackendConfig() || dataMode === 'calendar' || dataMode === 'manual';
+
+  useEffect(() => {
+    const titleTimer = setTimeout(() => {
+      setShowLaunchTitle(true);
+    }, 360);
+    const screenTimer = setTimeout(() => {
+      setShowLaunchScreen(false);
+    }, 1500);
+
+    return () => {
+      clearTimeout(titleTimer);
+      clearTimeout(screenTimer);
+    };
+  }, []);
 
   function resetStudentWorkspace() {
     setCanvasDomainInput('');
@@ -1936,6 +1953,10 @@ export default function App() {
     }
   }
 
+  if (showLaunchScreen) {
+    return <LaunchScreen showTitle={showLaunchTitle} />;
+  }
+
   if (authState === 'checking') {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -2216,6 +2237,24 @@ export default function App() {
           currentScreen={activeAppTab}
           onNavigate={(nextScreen) => setScreen(nextScreen)}
         />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function LaunchScreen({ showTitle }: { showTitle: boolean }) {
+  return (
+    <SafeAreaView style={styles.launchScreen}>
+      <StatusBar style="light" />
+      <View style={styles.launchScreenContent}>
+        <View style={styles.launchLogoWrap}>
+          <Image source={BRAND_MARK} style={styles.launchLogo} resizeMode="contain" />
+        </View>
+        {showTitle ? (
+          <Text style={styles.launchTitle}>Study Planner</Text>
+        ) : (
+          <View style={styles.launchTitlePlaceholder} />
+        )}
       </View>
     </SafeAreaView>
   );
@@ -5118,6 +5157,38 @@ const toneStyles = {
 };
 
 const styles = StyleSheet.create({
+  launchScreen: {
+    flex: 1,
+    backgroundColor: '#21352C',
+  },
+  launchScreenContent: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  launchLogoWrap: {
+    width: 160,
+    height: 160,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  launchLogo: {
+    width: 160,
+    height: 160,
+  },
+  launchTitle: {
+    marginTop: 20,
+    color: '#FFFFFF',
+    fontSize: 32,
+    lineHeight: 36,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  launchTitlePlaceholder: {
+    height: 56,
+    marginTop: 20,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#F6F1E8',

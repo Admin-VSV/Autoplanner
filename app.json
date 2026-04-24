@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "StudyPlanner",
+    "name": "Study Planner",
     "slug": "studyplanner",
     "scheme": "studyplanner",
     "version": "1.0.0",
@@ -18,6 +18,7 @@
     },
     "ios": {
       "supportsTablet": true,
+      "icon": "./assets/icon.png",
       "bundleIdentifier": "com.sanjivs.studyplanner"
     },
     "android": {
