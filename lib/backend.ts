@@ -575,7 +575,7 @@ export async function loadBackendSnapshot(): Promise<BackendSnapshot> {
   const payload = await response.json() as StudyPlannerSnapshotResponse;
 
   return {
-    assignments: payload.assignments ?? [],
+    assignments: (payload.assignments ?? []).map(normalizeLiveBackendAssignment),
     lastSyncAt: payload.lastSyncAt ?? null,
     canvasDomain: payload.canvasDomain ?? null,
     reminderHistory: payload.reminderHistory ?? [],
@@ -783,6 +783,51 @@ function mapCalendarAssignmentToAssignment(row: CalendarAssignmentRow): StudyPla
     confidenceLevel: 'medium',
     canvasUrl: row.html_url ?? extractFirstUrl(row.description),
   };
+}
+
+function normalizeLiveBackendAssignment(assignment: StudyPlannerAssignment): StudyPlannerAssignment {
+  const sourceType = assignment.sourceType
+    ?? inferLiveAssignmentSourceType(assignment);
+  const confidenceLevel = assignment.confidenceLevel
+    ?? inferConfidenceLevelForSource(sourceType);
+
+  return {
+    ...assignment,
+    sourceType,
+    confidenceLevel,
+  };
+}
+
+function inferLiveAssignmentSourceType(assignment: StudyPlannerAssignment): StudyPlannerAssignment['sourceType'] {
+  if (assignment.confidenceLevel === 'high') {
+    return 'canvas_api';
+  }
+
+  if (assignment.confidenceLevel === 'medium') {
+    return 'calendar_feed';
+  }
+
+  if (assignment.canvasUrl || assignment.submissionState !== 'unknown') {
+    return 'canvas_api';
+  }
+
+  return 'canvas_api';
+}
+
+function inferConfidenceLevelForSource(
+  sourceType: StudyPlannerAssignment['sourceType'],
+): StudyPlannerAssignment['confidenceLevel'] {
+  switch (sourceType) {
+    case 'canvas_api':
+      return 'high';
+    case 'calendar_feed':
+      return 'medium';
+    case 'paste_import':
+    case 'manual':
+    case 'demo':
+    default:
+      return 'low';
+  }
 }
 
 function extractFirstUrl(value: string | null) {

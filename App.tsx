@@ -15,6 +15,7 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -189,24 +190,63 @@ const SOCIAL_PROVIDER_COPY: Record<SocialAuthProvider, { title: string; detail: 
 
 const ENABLED_SOCIAL_PROVIDERS: SocialAuthProvider[] = ['google', 'azure'];
 
+const CANVAS_API_TUTORIAL_STEPS = [
+  {
+    label: 'Open the Account menu',
+    detail:
+      'From your Canvas dashboard, click Account in the far-left sidebar to open your personal Canvas menu.',
+    image: require('./assets/canvas-help/api-step-1.png'),
+  },
+  {
+    label: 'Choose Settings',
+    detail:
+      'In the Account menu, click Settings. That takes you to the page where Canvas keeps your approved integrations.',
+    image: require('./assets/canvas-help/api-step-2.png'),
+  },
+  {
+    label: 'Scroll to Approved Integrations',
+    detail:
+      'On the Settings page, scroll down until you see Approved Integrations. That is the section where personal API tokens are managed.',
+    image: require('./assets/canvas-help/api-step-3.png'),
+  },
+  {
+    label: 'Click New Access Token',
+    detail:
+      'Tap + New Access Token to start creating a personal token for Study Planner.',
+    image: require('./assets/canvas-help/api-step-4.png'),
+  },
+  {
+    label: 'Create the token',
+    detail:
+      'For Purpose, type StudyPlanner App. Pick an expiration date and time, then click Generate Token.',
+    image: require('./assets/canvas-help/api-step-5.png'),
+  },
+  {
+    label: 'Copy the token and domain',
+    detail:
+      'Copy the token right away, then copy your Canvas domain from the address bar, like school.instructure.com. Paste both into Study Planner. If you leave this page, you will need to generate a new token again.',
+    image: require('./assets/canvas-help/api-step-6.png'),
+  },
+] as const;
+
 const CANVAS_LINK_TUTORIAL_STEPS = [
   {
-    label: 'Open Calendar in Canvas',
+    label: 'Open Calendar from the Canvas sidebar',
     detail:
-      'Sign in to Canvas, then use the left sidebar and click Calendar from the dashboard.',
-    image: require('./assets/canvas-help/step-dashboard.jpg'),
+      'From your Canvas dashboard, tap Calendar in the left sidebar to open your assignment calendar.',
+    image: require('./assets/canvas-help/calendar-step-1.png'),
   },
   {
-    label: 'Click Calendar Feed',
+    label: 'Tap Calendar Feed',
     detail:
-      'Inside Calendar, look on the right side for Calendar Feed. That is the button shown in your recording.',
-    image: require('./assets/canvas-help/step-calendar.jpg'),
+      'On the Calendar page, look toward the lower-right side and tap Calendar Feed to open the feed popup.',
+    image: require('./assets/canvas-help/calendar-step-2.png'),
   },
   {
-    label: 'Copy the .ics link',
+    label: 'Copy the .ics link and paste it here',
     detail:
-      'Open the popup, copy the full .ics URL, then paste it into the Canvas calendar feed field above.',
-    image: require('./assets/canvas-help/step-feed.jpg'),
+      'Copy the full Calendar Feed link from the popup, then paste it into Study Planner. If you need your Canvas domain too, copy it from the address bar at the top.',
+    image: require('./assets/canvas-help/calendar-step-3.png'),
   },
 ] as const;
 
@@ -460,10 +500,15 @@ export default function App() {
 
   function applyLiveBackendSnapshot(backendSnapshot: Awaited<ReturnType<typeof loadBackendSnapshot>>) {
     setAssignments(backendSnapshot.assignments);
+    setCalendarEvents(assignmentsToCalendarEvents(backendSnapshot.assignments));
     setLastSyncAt(backendSnapshot.lastSyncAt);
     setReminderHistory(backendSnapshot.reminderHistory);
     setDailyPushCount(backendSnapshot.dailyPushCount);
     setMaxDailyPushes(backendSnapshot.maxDailyPushes);
+    setDataMode('live');
+    setCalendarConnectionMode('backend');
+    setCalendarState('idle');
+    setCalendarMessage('');
     if (backendSnapshot.canvasDomain) {
       setCanvasDomain(backendSnapshot.canvasDomain);
     }
@@ -2574,6 +2619,8 @@ function ConnectCanvasScreen({
   onConnectCalendarBackup: () => void;
   onStartManualMode: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const isCompactPhone = width <= 390;
   const isBusy = syncState === 'connecting' || syncState === 'syncing';
   const domainHint = canvasDomain.trim() || 'school.instructure.com';
   const canAttemptApiConnect = (canvasDomainInput.trim() || canvasDomain.trim()).length > 0
@@ -2582,14 +2629,16 @@ function ConnectCanvasScreen({
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, isCompactPhone && styles.contentCompact]}
     >
       <HeaderBadge label="Canvas Setup" actionLabel="Back" onPress={onBack} />
 
-      <View style={styles.heroCard}>
+      <View style={[styles.heroCard, isCompactPhone && styles.heroCardCompact]}>
         <Text style={styles.eyebrow}>CONNECT CANVAS</Text>
-        <Text style={styles.heroTitle}>Hi {studentName}, let&apos;s connect Canvas the strongest way first.</Text>
-        <Text style={styles.heroBody}>
+        <Text style={[styles.heroTitle, isCompactPhone && styles.heroTitleCompact]}>
+          Hi {studentName}, let&apos;s connect Canvas the strongest way first.
+        </Text>
+        <Text style={[styles.heroBody, isCompactPhone && styles.heroBodyCompact]}>
           Study Planner prefers direct Canvas API access because it keeps due dates,
           submission state, and your top 3 closest to real Canvas data. We only fall
           back to calendar feed, paste import, or manual mode when your school blocks
@@ -2609,7 +2658,7 @@ function ConnectCanvasScreen({
           autoCorrect={false}
           placeholder="Enter Canvas domain"
           placeholderTextColor="#8C7A69"
-          style={styles.input}
+          style={[styles.input, isCompactPhone && styles.inputCompact]}
           editable={!isBusy}
         />
 
@@ -2623,20 +2672,21 @@ function ConnectCanvasScreen({
           textContentType="password"
           placeholder="Paste your Canvas access token"
           placeholderTextColor="#8C7A69"
-          style={styles.input}
+          style={[styles.input, isCompactPhone && styles.inputCompact]}
           editable={!isBusy}
         />
 
-        <View style={styles.lowStressCard}>
+        <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
           <Text style={styles.lowStressTitle}>How students usually get this</Text>
           <Text style={styles.lowStressBody}>
-            If your school allows personal Canvas tokens, look in Canvas under
-            Account, Settings, then Approved Integrations or New Access Token. Some
-            schools lock this down, which is exactly why the backup methods are here.
+            If your school allows personal Canvas tokens, the screenshot guide below
+            shows the exact path: Account, Settings, Approved Integrations, then
+            New Access Token. If your school blocks that button, the backup methods
+            on this page are here for you.
           </Text>
         </View>
 
-        <View style={styles.lowStressCard}>
+        <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
             1. Paste your domain and API access key. 2. Study Planner validates the
@@ -2725,27 +2775,71 @@ function ConnectCanvasScreen({
         ) : null}
       </View>
 
+      <SectionTitle
+        kicker="Canvas API tutorial"
+        title="How to get your Canvas API access key"
+      />
+
+      <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
+        <Text style={styles.lowStressTitle}>If you do not see New Access Token</Text>
+        <Text style={styles.lowStressBody}>
+          Your school may have disabled personal Canvas tokens. If that happens,
+          use the backup connection options on this page instead of getting stuck.
+        </Text>
+      </View>
+
+      <View style={styles.tutorialList}>
+        {CANVAS_API_TUTORIAL_STEPS.map((step, index) => (
+          <CanvasTutorialCard
+            key={step.label}
+            number={index + 1}
+            label={step.label}
+            detail={step.detail}
+            imageSource={step.image}
+            compact={isCompactPhone}
+          />
+        ))}
+      </View>
+
       {showBackupOptions ? (
         <>
-          <SectionTitle
-            kicker="Calendar backup tutorial"
-            title="How to get the calendar feed link"
-          />
-
-          <View style={styles.tutorialList}>
-            {CANVAS_LINK_TUTORIAL_STEPS.map((step, index) => (
-              <CanvasTutorialCard
-                key={step.label}
-                number={index + 1}
-                label={step.label}
-                detail={step.detail}
-                imageSource={step.image}
-              />
-            ))}
-          </View>
+          <CalendarFeedTutorialSection compact={isCompactPhone} />
         </>
       ) : null}
     </ScrollView>
+  );
+}
+
+function CalendarFeedTutorialSection({ compact = false }: { compact?: boolean }) {
+  return (
+    <>
+      <SectionTitle
+        kicker="Calendar backup tutorial"
+        title="How to get the calendar feed link"
+      />
+
+      <View style={[styles.lowStressCard, compact && styles.lowStressCardCompact]}>
+        <Text style={styles.lowStressTitle}>What this backup is best at</Text>
+        <Text style={styles.lowStressBody}>
+          Calendar feed backup is the best fallback when your school blocks API
+          keys. Due dates stay strong, but submission status still needs your
+          confirmation inside Study Planner.
+        </Text>
+      </View>
+
+      <View style={styles.tutorialList}>
+        {CANVAS_LINK_TUTORIAL_STEPS.map((step, index) => (
+          <CanvasTutorialCard
+            key={step.label}
+            number={index + 1}
+            label={step.label}
+            detail={step.detail}
+            imageSource={step.image}
+            compact={compact}
+          />
+        ))}
+      </View>
+    </>
   );
 }
 
@@ -3746,6 +3840,8 @@ function CanvasSettingsScreen({
   onStartManualMode: () => void;
   onRefresh: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const isCompactPhone = width <= 390;
   const domainHint = canvasDomain.trim() || 'school.instructure.com';
   const canAttemptApiConnect = (canvasDomainInput.trim() || canvasDomain.trim()).length > 0
     && canvasApiAccessKey.trim().length > 0;
@@ -3888,6 +3984,8 @@ function CanvasSettingsScreen({
                   : 'Feed dates are strong, but submission state still needs your confirmation.'}
               </Text>
             </View>
+
+            <CalendarFeedTutorialSection compact={isCompactPhone} />
 
             <View style={styles.settingDivider} />
 
@@ -4382,19 +4480,29 @@ function CanvasTutorialCard({
   label,
   detail,
   imageSource,
+  compact = false,
 }: {
   number: number;
   label: string;
   detail: string;
   imageSource: any;
+  compact?: boolean;
 }) {
   return (
-    <View style={styles.canvasTutorialCard}>
-      <Image source={imageSource} style={styles.canvasTutorialImage} resizeMode="cover" />
-      <View style={styles.canvasTutorialCopy}>
+    <View style={[styles.canvasTutorialCard, compact && styles.canvasTutorialCardCompact]}>
+      <Image
+        source={imageSource}
+        style={[styles.canvasTutorialImage, compact && styles.canvasTutorialImageCompact]}
+        resizeMode="contain"
+      />
+      <View style={[styles.canvasTutorialCopy, compact && styles.canvasTutorialCopyCompact]}>
         <Text style={styles.canvasTutorialStep}>Step {number}</Text>
-        <Text style={styles.canvasTutorialTitle}>{label}</Text>
-        <Text style={styles.canvasTutorialDetail}>{detail}</Text>
+        <Text style={[styles.canvasTutorialTitle, compact && styles.canvasTutorialTitleCompact]}>
+          {label}
+        </Text>
+        <Text style={[styles.canvasTutorialDetail, compact && styles.canvasTutorialDetailCompact]}>
+          {detail}
+        </Text>
       </View>
     </View>
   );
@@ -5204,6 +5312,11 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 18,
   },
+  contentCompact: {
+    paddingHorizontal: 16,
+    paddingBottom: 28,
+    gap: 14,
+  },
   appContent: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -5371,6 +5484,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 4,
   },
+  heroCardCompact: {
+    borderRadius: 24,
+    padding: 18,
+  },
   heroTitle: {
     marginTop: 8,
     color: '#162019',
@@ -5378,11 +5495,19 @@ const styles = StyleSheet.create({
     lineHeight: 36,
     fontFamily: 'Georgia',
   },
+  heroTitleCompact: {
+    fontSize: 26,
+    lineHeight: 32,
+  },
   heroBody: {
     marginTop: 12,
     color: '#5B5145',
     fontSize: 15,
     lineHeight: 24,
+  },
+  heroBodyCompact: {
+    fontSize: 14,
+    lineHeight: 22,
   },
   bulletList: {
     marginTop: 18,
@@ -5524,6 +5649,11 @@ const styles = StyleSheet.create({
     color: '#1F2A24',
     fontSize: 15,
   },
+  inputCompact: {
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    fontSize: 14,
+  },
   multilineInput: {
     minHeight: 140,
   },
@@ -5533,6 +5663,11 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 16,
     gap: 6,
+  },
+  lowStressCardCompact: {
+    marginTop: 14,
+    borderRadius: 16,
+    padding: 14,
   },
   lowStressTitle: {
     color: '#2B3B33',
@@ -6140,19 +6275,29 @@ const styles = StyleSheet.create({
   },
   canvasTutorialCard: {
     backgroundColor: '#FCFAF6',
-    borderRadius: 8,
+    borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#E7DDCF',
+  },
+  canvasTutorialCardCompact: {
+    borderRadius: 16,
   },
   canvasTutorialImage: {
     width: '100%',
     aspectRatio: 16 / 9,
     backgroundColor: '#E7DDCF',
   },
+  canvasTutorialImageCompact: {
+    aspectRatio: 4 / 3,
+  },
   canvasTutorialCopy: {
     padding: 14,
     gap: 6,
+  },
+  canvasTutorialCopyCompact: {
+    padding: 12,
+    gap: 4,
   },
   canvasTutorialStep: {
     color: '#877664',
@@ -6166,10 +6311,18 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontFamily: 'Georgia',
   },
+  canvasTutorialTitleCompact: {
+    fontSize: 16,
+    lineHeight: 22,
+  },
   canvasTutorialDetail: {
     color: '#645749',
     fontSize: 14,
     lineHeight: 21,
+  },
+  canvasTutorialDetailCompact: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   calendarRow: {
     backgroundColor: '#F3ECE2',
