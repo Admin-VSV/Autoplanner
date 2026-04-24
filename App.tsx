@@ -72,6 +72,12 @@ import {
   type CustomReminder,
 } from './lib/customReminders';
 import { loadManualAssignments, saveManualAssignments } from './lib/manualAssignments';
+import {
+  clearPendingSignupSetup,
+  loadPendingSignupSetup,
+  savePendingSignupSetup,
+  type PendingSignupSetupRecord,
+} from './lib/pendingSignupSetup';
 import { importAssignmentsFromCanvasPaste } from './lib/pasteImport';
 import { createStudyPlannerSnapshot } from './studyplanner/service';
 import type {
@@ -95,6 +101,7 @@ type Screen =
   | 'auth'
   | 'onboarding'
   | 'connect'
+  | 'calendar_connect'
   | PlannerScreen
   | 'canvas'
   | 'tutorial'
@@ -300,6 +307,12 @@ export default function App() {
     useState<CalendarConnectionMode>('backend');
   const [showCanvasBackupOptions, setShowCanvasBackupOptions] = useState(false);
   const [hasRestoredRemoteSource, setHasRestoredRemoteSource] = useState(false);
+  const [pendingSignupSetup, setPendingSignupSetup] = useState<PendingSignupSetupRecord | null>(
+    null,
+  );
+  const [hasLoadedPendingSignupSetup, setHasLoadedPendingSignupSetup] = useState(
+    !hasBackendConfig(),
+  );
   const [manualAssignments, setManualAssignments] = useState<StudyPlannerAssignment[]>([]);
   const [hasLoadedManualAssignments, setHasLoadedManualAssignments] = useState(false);
   const [customReminders, setCustomReminders] = useState<CustomReminder[]>([]);
@@ -356,6 +369,10 @@ export default function App() {
   const [isPasswordRecoveryFlow, setIsPasswordRecoveryFlow] = useState(
     hasPasswordRecoveryLink(),
   );
+  const isCollectingPreVerificationSetup =
+    hasBackendConfig()
+    && authState !== 'signed_in'
+    && pendingSignupSetup?.stage === 'collecting';
   const shouldShowCanvasBackupOptions =
     showCanvasBackupOptions || !hasBackendConfig() || dataMode === 'calendar' || dataMode === 'manual';
 
@@ -423,6 +440,47 @@ export default function App() {
     setResetPasswordInput('');
     setResetPasswordConfirmInput('');
     setIsPasswordRecoveryFlow(false);
+  }
+
+  async function persistPendingSignupSetup(nextSetup: PendingSignupSetupRecord | null) {
+    if (!nextSetup) {
+      await clearPendingSignupSetup();
+      setPendingSignupSetup(null);
+      return;
+    }
+
+    await savePendingSignupSetup(nextSetup);
+    setPendingSignupSetup(nextSetup);
+  }
+
+  function buildPendingSignupSetup(
+    overrides: Partial<PendingSignupSetupRecord> = {},
+  ): PendingSignupSetupRecord | null {
+    if (!hasBackendConfig()) {
+      return null;
+    }
+
+    const email = (overrides.email ?? pendingSignupSetup?.email ?? authEmail).trim().toLowerCase();
+    if (!email) {
+      return null;
+    }
+
+    return {
+      email,
+      studentName: overrides.studentName ?? pendingSignupSetup?.studentName ?? studentName.trim(),
+      stage: overrides.stage ?? pendingSignupSetup?.stage ?? 'collecting',
+      preferredCanvasMode:
+        overrides.preferredCanvasMode ?? pendingSignupSetup?.preferredCanvasMode ?? null,
+      canvasDomain:
+        overrides.canvasDomain ?? pendingSignupSetup?.canvasDomain ?? canvasDomainInput.trim(),
+      calendarFeedUrl:
+        overrides.calendarFeedUrl ?? pendingSignupSetup?.calendarFeedUrl ?? calendarFeedUrl.trim(),
+      canvasApiAccessKey:
+        overrides.canvasApiAccessKey
+        ?? pendingSignupSetup?.canvasApiAccessKey
+        ?? null,
+      updatedAt: new Date().toISOString(),
+    };
   }
 
   const snapshot = useMemo(() => {
@@ -571,9 +629,10 @@ export default function App() {
     let active = true;
 
     async function restoreLocalFallbackSources() {
-      const [storedAssignments, storedDirectCalendarWorkspace] = await Promise.all([
+      const [storedAssignments, storedDirectCalendarWorkspace, storedPendingSignupSetup] = await Promise.all([
         loadManualAssignments(),
         loadDirectCalendarWorkspace(),
+        loadPendingSignupSetup(),
       ]);
       if (!active) {
         return;
@@ -583,6 +642,8 @@ export default function App() {
       setHasLoadedManualAssignments(true);
       setDirectCalendarWorkspace(storedDirectCalendarWorkspace);
       setHasLoadedDirectCalendarWorkspace(true);
+      setPendingSignupSetup(storedPendingSignupSetup);
+      setHasLoadedPendingSignupSetup(true);
 
       if (storedAssignments.length > 0 && !hasBackendConfig()) {
         setAssignments(storedAssignments);
@@ -745,7 +806,12 @@ export default function App() {
           clearAuthRedirectState();
         }
         setScreen((current) => {
-          if (current === 'auth' || current === 'onboarding' || current === 'connect') {
+          if (
+            current === 'auth'
+            || current === 'onboarding'
+            || current === 'connect'
+            || current === 'calendar_connect'
+          ) {
             return 'home';
           }
 
@@ -810,8 +876,62 @@ export default function App() {
   useEffect(() => {
     if (
       !hasBackendConfig()
+      || authState !== 'signed_out'
+      || !hasLoadedPendingSignupSetup
+      || !pendingSignupSetup
+    ) {
+      return;
+    }
+
+    setAuthEmail(pendingSignupSetup.email);
+    setAccountEmailInput(pendingSignupSetup.email);
+    setStudentName(pendingSignupSetup.studentName);
+    setAccountDisplayNameInput(pendingSignupSetup.studentName);
+
+    if (pendingSignupSetup.canvasDomain) {
+      setCanvasDomainInput(pendingSignupSetup.canvasDomain);
+    }
+
+    if (pendingSignupSetup.calendarFeedUrl) {
+      setCalendarFeedUrl(pendingSignupSetup.calendarFeedUrl);
+    }
+
+    if (pendingSignupSetup.stage === 'ready_to_verify') {
+      setAuthMode('sign_in');
+      setAuthMessageTone('success');
+      setAuthMessage(
+        `Your setup is saved. Verify ${pendingSignupSetup.email} from your inbox, then sign in here to activate Study Planner.`,
+      );
+      setScreen('auth');
+      return;
+    }
+
+    if (screen !== 'auth') {
+      return;
+    }
+
+    setAuthMessageTone('info');
+    setAuthMessage('Finish personal info and Canvas setup first. You can verify your email at the end.');
+
+    if (pendingSignupSetup.preferredCanvasMode === 'calendar') {
+      setScreen('calendar_connect');
+      return;
+    }
+
+    if (pendingSignupSetup.studentName.trim()) {
+      setScreen('connect');
+      return;
+    }
+
+    setScreen('onboarding');
+  }, [authState, hasLoadedPendingSignupSetup, pendingSignupSetup, screen]);
+
+  useEffect(() => {
+    if (
+      !hasBackendConfig()
       || authState !== 'signed_in'
       || hasRestoredRemoteSource
+      || !hasLoadedPendingSignupSetup
       || !hasLoadedManualAssignments
       || !hasLoadedDirectCalendarWorkspace
       || screen === 'password_reset'
@@ -824,6 +944,109 @@ export default function App() {
 
     async function restoreRemoteSource() {
       try {
+        if (pendingSignupSetup?.stage === 'ready_to_verify') {
+          setSyncState('connecting');
+          setSyncMessage('Finishing the setup you saved before email verification...');
+
+          try {
+            const trimmedName = pendingSignupSetup.studentName.trim();
+            if (trimmedName) {
+              await saveStudentProfileName(trimmedName);
+              if (!active) {
+                return;
+              }
+
+              setStudentName(trimmedName);
+              setAccountDisplayNameInput(trimmedName);
+            }
+
+            if (
+              pendingSignupSetup.preferredCanvasMode === 'api'
+              && pendingSignupSetup.canvasDomain.trim()
+              && pendingSignupSetup.canvasApiAccessKey?.trim()
+            ) {
+              await connectCanvasWithAccessKeyAndSync(
+                pendingSignupSetup.canvasDomain.trim(),
+                pendingSignupSetup.canvasApiAccessKey.trim(),
+              );
+              const liveSnapshot = await loadBackendSnapshot();
+              if (!active) {
+                return;
+              }
+
+              applyLiveBackendSnapshot(liveSnapshot);
+              setCanvasDomain(pendingSignupSetup.canvasDomain.trim());
+              setCanvasDomainInput('');
+              setScreen('home');
+              setSyncState('idle');
+              setSyncMessage('');
+              await persistPendingSignupSetup(null);
+              return;
+            }
+
+            if (
+              pendingSignupSetup.preferredCanvasMode === 'calendar'
+              && pendingSignupSetup.calendarFeedUrl.trim()
+            ) {
+              await saveCalendarFeedAndSync(pendingSignupSetup.calendarFeedUrl.trim());
+              const calendarSnapshot = await loadCalendarBackendSnapshot();
+              if (!active) {
+                return;
+              }
+
+              setAssignments(calendarSnapshot.assignments);
+              setCalendarEvents(assignmentsToCalendarEvents(calendarSnapshot.assignments));
+              setLastSyncAt(calendarSnapshot.lastSyncAt);
+              if (calendarSnapshot.feedUrl) {
+                setCalendarFeedUrl(calendarSnapshot.feedUrl);
+              }
+              setDataMode('calendar');
+              setCalendarConnectionMode('backend');
+              setCalendarState('ready');
+              setCalendarMessage('');
+              setScreen('home');
+              setSyncState('idle');
+              setSyncMessage('');
+              await persistPendingSignupSetup(null);
+              return;
+            }
+
+            if (pendingSignupSetup.preferredCanvasMode === 'manual') {
+              if (!active) {
+                return;
+              }
+
+              setDataMode('manual');
+              setScreen('canvas');
+              setSyncState('idle');
+              setSyncMessage(
+                'Your setup is verified. Manual mode is ready whenever you want to add assignments.',
+              );
+              await persistPendingSignupSetup(null);
+              return;
+            }
+
+            await persistPendingSignupSetup(null);
+          } catch (error) {
+            if (!active) {
+              return;
+            }
+
+            setSyncState('error');
+            setSyncMessage(
+              error instanceof Error
+                ? error.message
+                : 'Study Planner could not finish the setup you saved before verification.',
+            );
+            setScreen(
+              pendingSignupSetup.preferredCanvasMode === 'calendar'
+                ? 'calendar_connect'
+                : 'connect',
+            );
+            return;
+          }
+        }
+
         const [calendarResult, liveResult, reminderPreferencesResult, profileResult] = await Promise.allSettled([
           loadCalendarBackendSnapshot(),
           loadBackendSnapshot(),
@@ -908,9 +1131,11 @@ export default function App() {
     directCalendarWorkspace,
     hasLoadedDirectCalendarWorkspace,
     hasLoadedManualAssignments,
+    hasLoadedPendingSignupSetup,
     hasRestoredRemoteSource,
     isPasswordRecoveryFlow,
     manualAssignments,
+    pendingSignupSetup,
     screen,
   ]);
 
@@ -1068,13 +1293,22 @@ export default function App() {
 
       if (authMode === 'sign_up') {
         await signUpStudent(trimmedEmail, authPassword);
+        await persistPendingSignupSetup({
+          email: trimmedEmail,
+          studentName: '',
+          stage: 'collecting',
+          preferredCanvasMode: null,
+          canvasDomain: '',
+          calendarFeedUrl: '',
+          canvasApiAccessKey: null,
+          updatedAt: new Date().toISOString(),
+        });
         setAuthMode('sign_in');
         setAuthPassword('');
         setAuthConfirmPassword('');
-        setAuthMessageTone('success');
-        setAuthMessage(
-          `We sent a verification link to ${trimmedEmail}. Open that email first, then sign in here.`,
-        );
+        setAuthMessageTone('info');
+        setAuthMessage('');
+        setScreen('onboarding');
         return;
       }
 
@@ -1423,6 +1657,16 @@ export default function App() {
     const nextName = studentName.trim();
     setAccountDisplayNameInput(nextName);
 
+    if (pendingSignupSetup?.stage === 'collecting') {
+      const nextPendingSetup = buildPendingSignupSetup({
+        studentName: nextName,
+      });
+
+      if (nextPendingSetup) {
+        await persistPendingSignupSetup(nextPendingSetup);
+      }
+    }
+
     if (hasBackendConfig() && authSession && nextName) {
       try {
         await saveStudentProfileName(nextName);
@@ -1438,6 +1682,35 @@ export default function App() {
 
     setScreen('connect');
   }
+
+  async function finishPendingSignupAfterSetup(
+    overrides: Partial<PendingSignupSetupRecord>,
+    successMessage: string,
+  ) {
+    const nextPendingSetup = buildPendingSignupSetup({
+      ...overrides,
+      stage: 'ready_to_verify',
+    });
+
+    if (!nextPendingSetup) {
+      setSyncState('error');
+      setSyncMessage('Study Planner could not save your setup yet. Start with a valid email address first.');
+      return;
+    }
+
+    await persistPendingSignupSetup(nextPendingSetup);
+    setAuthMode('sign_in');
+    setAuthPassword('');
+    setAuthConfirmPassword('');
+    setAuthMessageTone('success');
+    setAuthMessage(
+      `${successMessage} Verify ${nextPendingSetup.email} from your inbox, then sign in here to activate everything.`,
+    );
+    setSyncState('idle');
+    setSyncMessage('');
+    setScreen('auth');
+  }
+
   async function handleNotificationsChange(value: boolean) {
     setNotificationsEnabled(value);
 
@@ -1465,7 +1738,21 @@ export default function App() {
     }
   }
 
-  function handleStartManualMode() {
+  async function handleStartManualMode() {
+    if (pendingSignupSetup?.stage === 'collecting' && !authSession) {
+      await finishPendingSignupAfterSetup(
+        {
+          studentName: studentName.trim(),
+          preferredCanvasMode: 'manual',
+          canvasDomain: '',
+          calendarFeedUrl: '',
+          canvasApiAccessKey: null,
+        },
+        'Manual setup is saved.',
+      );
+      return;
+    }
+
     setShowCanvasBackupOptions(true);
     setDataMode('manual');
     setAssignments(manualAssignments);
@@ -1711,6 +1998,26 @@ export default function App() {
     const trimmedDomain = canvasDomainInput.trim() || canvasDomain.trim();
     const trimmedAccessKey = canvasApiAccessKey.trim();
 
+    if (pendingSignupSetup?.stage === 'collecting' && !authSession) {
+      if (!trimmedDomain || !trimmedAccessKey) {
+        setSyncState('error');
+        setSyncMessage('Enter both your Canvas domain and Canvas API access key before finishing setup.');
+        return;
+      }
+
+      await finishPendingSignupAfterSetup(
+        {
+          studentName: studentName.trim(),
+          preferredCanvasMode: 'api',
+          canvasDomain: trimmedDomain,
+          calendarFeedUrl: '',
+          canvasApiAccessKey: trimmedAccessKey,
+        },
+        'Canvas API setup is saved.',
+      );
+      return;
+    }
+
     if (hasBackendConfig() && !authSession) {
       setAuthState('signed_out');
       setSyncState('error');
@@ -1772,6 +2079,26 @@ export default function App() {
 
   async function handleCalendarBackupConnect() {
     const trimmedCalendarFeedUrl = calendarFeedUrl.trim();
+
+    if (pendingSignupSetup?.stage === 'collecting' && !authSession) {
+      if (!trimmedCalendarFeedUrl) {
+        setSyncState('error');
+        setSyncMessage('Paste your Canvas calendar feed URL before finishing setup.');
+        return;
+      }
+
+      await finishPendingSignupAfterSetup(
+        {
+          studentName: studentName.trim(),
+          preferredCanvasMode: 'calendar',
+          calendarFeedUrl: trimmedCalendarFeedUrl,
+          canvasDomain: '',
+          canvasApiAccessKey: null,
+        },
+        'Calendar backup setup is saved.',
+      );
+      return;
+    }
 
     if (hasBackendConfig() && !authSession) {
       setAuthState('signed_out');
@@ -2046,7 +2373,7 @@ export default function App() {
     );
   }
 
-  if (hasBackendConfig() && authState !== 'signed_in') {
+  if (hasBackendConfig() && authState !== 'signed_in' && !isCollectingPreVerificationSetup) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="dark" />
@@ -2083,6 +2410,7 @@ export default function App() {
         <View style={styles.backgroundOrbBottom} />
         <OnboardingScreen
           studentName={studentName}
+          verificationEmail={pendingSignupSetup?.stage === 'collecting' ? pendingSignupSetup.email : null}
           onStudentNameChange={setStudentName}
           onContinue={() => {
             void handleStudentNameContinue();
@@ -2100,21 +2428,43 @@ export default function App() {
         <View style={styles.backgroundOrbBottom} />
         <ConnectCanvasScreen
           studentName={displayStudentName}
+          verificationEmail={pendingSignupSetup?.stage === 'collecting' ? pendingSignupSetup.email : null}
           canvasDomain={canvasDomain}
           canvasDomainInput={canvasDomainInput}
           canvasApiAccessKey={canvasApiAccessKey}
-          calendarFeedUrl={calendarFeedUrl}
-          showBackupOptions={shouldShowCanvasBackupOptions}
           syncState={syncState}
           syncMessage={syncMessage}
           onCanvasDomainChange={setCanvasDomainInput}
           onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
-          onCalendarFeedUrlChange={setCalendarFeedUrl}
-          onToggleBackupOptions={() => setShowCanvasBackupOptions((current) => !current)}
           onBack={() => setScreen('onboarding')}
           onConnectApi={handleCanvasApiConnect}
-          onConnectCalendarBackup={handleCalendarBackupConnect}
+          onOpenCalendarBackup={() => setScreen('calendar_connect')}
           onStartManualMode={handleStartManualMode}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (screen === 'calendar_connect') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.backgroundOrbTop} />
+        <View style={styles.backgroundOrbBottom} />
+        <CalendarBackupScreen
+          studentName={displayStudentName}
+          verificationEmail={pendingSignupSetup?.stage === 'collecting' ? pendingSignupSetup.email : null}
+          calendarFeedUrl={calendarFeedUrl}
+          syncState={syncState}
+          syncMessage={syncMessage}
+          calendarState={calendarState}
+          calendarMessage={calendarMessage}
+          onCalendarFeedUrlChange={setCalendarFeedUrl}
+          onBack={() => setScreen(authState === 'signed_in' ? 'canvas' : 'connect')}
+          onConnectCalendarBackup={handleCalendarBackupConnect}
+          onStartManualMode={() => {
+            void handleStartManualMode();
+          }}
         />
       </SafeAreaView>
     );
@@ -2202,9 +2552,9 @@ export default function App() {
         pasteImportMessage={pasteImportMessage}
         onCanvasDomainChange={setCanvasDomainInput}
         onCanvasApiAccessKeyChange={setCanvasApiAccessKey}
-        onCalendarFeedUrlChange={setCalendarFeedUrl}
         onConnectApi={handleCanvasApiConnect}
         onToggleBackupOptions={() => setShowCanvasBackupOptions((current) => !current)}
+        onOpenCalendarBackup={() => setScreen('calendar_connect')}
         onManualDraftChange={handleManualDraftChange}
         onAddManualAssignment={handleAddManualAssignment}
         onDeleteManualAssignment={handleDeleteManualAssignment}
@@ -2307,10 +2657,12 @@ function LaunchScreen({ showTitle }: { showTitle: boolean }) {
 
 function OnboardingScreen({
   studentName,
+  verificationEmail,
   onStudentNameChange,
   onContinue,
 }: {
   studentName: string;
+  verificationEmail: string | null;
   onStudentNameChange: (value: string) => void;
   onContinue: () => void;
 }) {
@@ -2336,6 +2688,16 @@ function OnboardingScreen({
           <FeaturePill text="Catch missing work before it turns into panic" />
           <FeaturePill text="Mark tasks done or already submitted instantly" />
         </View>
+
+        {verificationEmail ? (
+          <View style={styles.lowStressCard}>
+            <Text style={styles.lowStressTitle}>Verify after setup</Text>
+            <Text style={styles.lowStressBody}>
+              You can finish personal info and Canvas setup first. Study Planner will
+              ask you to verify {verificationEmail} after these setup steps are done.
+            </Text>
+          </View>
+        ) : null}
 
         <Text style={styles.inputLabel}>Student first name</Text>
         <TextInput
@@ -2539,7 +2901,7 @@ function AuthScreen({
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
             {isSignUp
-              ? 'Create your account, then Study Planner sends a verification email. Open that link first, then sign in and continue into setup.'
+              ? 'Create your account, then finish personal info and Canvas setup. Study Planner asks you to verify your email after setup instead of interrupting you first.'
               : 'Sign back in and Study Planner restores your saved Canvas setup before you continue working.'}
           </Text>
         </View>
@@ -2559,7 +2921,7 @@ function AuthScreen({
                 ? 'Creating account...'
                 : 'Signing you in...'
               : isSignUp
-                ? 'Create account and continue'
+                ? 'Create account and start setup'
                 : 'Sign in to Study Planner'}
           </Text>
         </Pressable>
@@ -2586,37 +2948,31 @@ function LoadingScreen({ message }: { message: string }) {
 
 function ConnectCanvasScreen({
   studentName,
+  verificationEmail,
   canvasDomain,
   canvasDomainInput,
   canvasApiAccessKey,
-  calendarFeedUrl,
-  showBackupOptions,
   syncState,
   syncMessage,
   onCanvasDomainChange,
   onCanvasApiAccessKeyChange,
-  onCalendarFeedUrlChange,
-  onToggleBackupOptions,
   onBack,
   onConnectApi,
-  onConnectCalendarBackup,
+  onOpenCalendarBackup,
   onStartManualMode,
 }: {
   studentName: string;
+  verificationEmail: string | null;
   canvasDomain: string;
   canvasDomainInput: string;
   canvasApiAccessKey: string;
-  calendarFeedUrl: string;
-  showBackupOptions: boolean;
   syncState: SyncState;
   syncMessage: string;
   onCanvasDomainChange: (value: string) => void;
   onCanvasApiAccessKeyChange: (value: string) => void;
-  onCalendarFeedUrlChange: (value: string) => void;
-  onToggleBackupOptions: () => void;
   onBack: () => void;
   onConnectApi: () => void;
-  onConnectCalendarBackup: () => void;
+  onOpenCalendarBackup: () => void;
   onStartManualMode: () => void;
 }) {
   const { width } = useWindowDimensions();
@@ -2644,6 +3000,16 @@ function ConnectCanvasScreen({
           back to calendar feed, paste import, or manual mode when your school blocks
           API access.
         </Text>
+
+        {verificationEmail ? (
+          <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
+            <Text style={styles.lowStressTitle}>Verify at the end</Text>
+            <Text style={styles.lowStressBody}>
+              Finish your personal info and Canvas setup first. After that, Study Planner
+              will send you back to verify {verificationEmail} and activate everything.
+            </Text>
+          </View>
+        ) : null}
 
         <Text style={styles.inputLabel}>Canvas domain</Text>
         <Text style={styles.fieldContextText}>
@@ -2689,9 +3055,9 @@ function ConnectCanvasScreen({
         <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
           <Text style={styles.lowStressTitle}>What happens next</Text>
           <Text style={styles.lowStressBody}>
-            1. Paste your domain and API access key. 2. Study Planner validates the
-            key and syncs your real Canvas classes. 3. Your dashboard runs on the
-            highest-confidence Canvas lane right away.
+            {verificationEmail
+              ? '1. Paste your domain and API key. 2. Study Planner saves this setup. 3. Verify your email and sign in to activate the live sync.'
+              : '1. Paste your domain and API access key. 2. Study Planner validates the key and syncs your real Canvas classes. 3. Your dashboard runs on the highest-confidence Canvas lane right away.'}
           </Text>
         </View>
 
@@ -2714,65 +3080,23 @@ function ConnectCanvasScreen({
           disabled={isBusy || !canAttemptApiConnect}
         >
           <Text style={styles.primaryButtonText}>
-            {syncState === 'connecting'
-              ? 'Checking Canvas API access...'
-              : syncState === 'syncing'
-                ? 'Syncing classes...'
-                : 'Connect Canvas API'}
+            {verificationEmail
+              ? 'Save Canvas API setup'
+              : syncState === 'connecting'
+                ? 'Checking Canvas API access...'
+                : syncState === 'syncing'
+                  ? 'Syncing classes...'
+                  : 'Connect Canvas API'}
           </Text>
         </Pressable>
 
-        <Pressable style={styles.inlineTextButton} onPress={onToggleBackupOptions}>
-          <Text style={styles.inlineTextButtonText}>
-            {showBackupOptions
-              ? 'Hide backup connection options'
-              : "I can't get a Canvas API access key"}
-          </Text>
+        <Pressable style={styles.inlineTextButton} onPress={onOpenCalendarBackup}>
+          <Text style={styles.inlineTextButtonText}>I can&apos;t get a Canvas API access key</Text>
         </Pressable>
 
-        {showBackupOptions ? (
-          <>
-            <View style={styles.settingDivider} />
-
-            <View style={styles.settingRowStack}>
-              <Text style={styles.settingTitle}>Backup 1: Canvas calendar feed</Text>
-              <Text style={styles.settingDetail}>
-                Best fallback when your school blocks API tokens. Due dates stay fairly
-                strong, but submission state still needs your confirmation.
-              </Text>
-              <TextInput
-                value={calendarFeedUrl}
-                onChangeText={onCalendarFeedUrlChange}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
-                placeholderTextColor="#8C7A69"
-                style={styles.input}
-                editable={!isBusy}
-              />
-              <Pressable
-                style={[styles.secondaryButtonWide, isBusy && styles.primaryButtonDisabled]}
-                onPress={onConnectCalendarBackup}
-                disabled={isBusy}
-              >
-                <Text style={styles.secondaryButtonText}>Use calendar feed backup</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.settingDivider} />
-
-            <View style={styles.settingRowStack}>
-              <Text style={styles.settingTitle}>Backup 2: Paste or manual mode</Text>
-              <Text style={styles.settingDetail}>
-                If Canvas blocks everything, you can still keep the top 3 alive with
-                pasted assignments or manual entry.
-              </Text>
-              <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
-                <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : null}
+        <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
+          <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
+        </Pressable>
       </View>
 
       <SectionTitle
@@ -2781,10 +3105,10 @@ function ConnectCanvasScreen({
       />
 
       <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
-        <Text style={styles.lowStressTitle}>If you do not see New Access Token</Text>
+        <Text style={styles.lowStressTitle}>Tutorial below</Text>
         <Text style={styles.lowStressBody}>
-          Your school may have disabled personal Canvas tokens. If that happens,
-          use the backup connection options on this page instead of getting stuck.
+          Scroll down through the screenshots below and match each step inside Canvas.
+          If you do not see New Access Token, switch to the calendar backup setup instead.
         </Text>
       </View>
 
@@ -2800,12 +3124,129 @@ function ConnectCanvasScreen({
           />
         ))}
       </View>
+    </ScrollView>
+  );
+}
 
-      {showBackupOptions ? (
-        <>
-          <CalendarFeedTutorialSection compact={isCompactPhone} />
-        </>
-      ) : null}
+function CalendarBackupScreen({
+  studentName,
+  verificationEmail,
+  calendarFeedUrl,
+  syncState,
+  syncMessage,
+  calendarState,
+  calendarMessage,
+  onCalendarFeedUrlChange,
+  onBack,
+  onConnectCalendarBackup,
+  onStartManualMode,
+}: {
+  studentName: string;
+  verificationEmail: string | null;
+  calendarFeedUrl: string;
+  syncState: SyncState;
+  syncMessage: string;
+  calendarState: 'idle' | 'loading' | 'ready' | 'error';
+  calendarMessage: string;
+  onCalendarFeedUrlChange: (value: string) => void;
+  onBack: () => void;
+  onConnectCalendarBackup: () => void;
+  onStartManualMode: () => void;
+}) {
+  const { width } = useWindowDimensions();
+  const isCompactPhone = width <= 390;
+  const isBusy = syncState === 'connecting' || syncState === 'syncing' || calendarState === 'loading';
+  const canConnectCalendar = calendarFeedUrl.trim().length > 0;
+
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[styles.content, isCompactPhone && styles.contentCompact]}
+    >
+      <HeaderBadge label="Calendar Backup" actionLabel="Back" onPress={onBack} />
+
+      <View style={[styles.heroCard, isCompactPhone && styles.heroCardCompact]}>
+        <Text style={styles.eyebrow}>CANVAS BACKUP</Text>
+        <Text style={[styles.heroTitle, isCompactPhone && styles.heroTitleCompact]}>
+          Hi {studentName}, let&apos;s use the Canvas calendar backup.
+        </Text>
+        <Text style={[styles.heroBody, isCompactPhone && styles.heroBodyCompact]}>
+          This is the clean fallback when your school blocks API keys. It keeps due
+          dates strong, but you still confirm submission status yourself inside
+          Study Planner.
+        </Text>
+
+        {verificationEmail ? (
+          <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
+            <Text style={styles.lowStressTitle}>Verify at the end</Text>
+            <Text style={styles.lowStressBody}>
+              Finish this calendar setup first. After that, verify {verificationEmail}
+              and sign in so Study Planner can activate the saved backup connection.
+            </Text>
+          </View>
+        ) : null}
+
+        <Text style={styles.inputLabel}>Canvas calendar feed URL</Text>
+        <Text style={styles.fieldContextText}>
+          Paste the full `.ics` link from Canvas here. The tutorial is below, so scroll
+          down if you need help finding it.
+        </Text>
+        <TextInput
+          value={calendarFeedUrl}
+          onChangeText={onCalendarFeedUrlChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
+          placeholderTextColor="#8C7A69"
+          style={[styles.input, isCompactPhone && styles.inputCompact]}
+          editable={!isBusy}
+        />
+
+        <View style={[styles.lowStressCard, isCompactPhone && styles.lowStressCardCompact]}>
+          <Text style={styles.lowStressTitle}>What happens next</Text>
+          <Text style={styles.lowStressBody}>
+            {verificationEmail
+              ? '1. Paste your Canvas calendar feed. 2. Study Planner saves the backup setup. 3. Verify your email and sign in to activate it.'
+              : '1. Paste your Canvas calendar feed. 2. Study Planner saves it. 3. Refreshing brings in your upcoming Canvas dates.'}
+          </Text>
+        </View>
+
+        {syncMessage ? (
+          <StatusBanner
+            tone={
+              syncState === 'error'
+                ? 'warning'
+                : syncState === 'connecting' || syncState === 'syncing'
+                  ? 'info'
+                  : 'success'
+            }
+            text={syncMessage}
+          />
+        ) : null}
+
+        {calendarMessage && !syncMessage ? (
+          <StatusBanner
+            tone={calendarState === 'error' ? 'warning' : 'info'}
+            text={calendarMessage}
+          />
+        ) : null}
+
+        <Pressable
+          style={[styles.primaryButton, (isBusy || !canConnectCalendar) && styles.primaryButtonDisabled]}
+          onPress={onConnectCalendarBackup}
+          disabled={isBusy || !canConnectCalendar}
+        >
+          <Text style={styles.primaryButtonText}>
+            {verificationEmail ? 'Save calendar backup setup' : 'Use calendar feed backup'}
+          </Text>
+        </Pressable>
+
+        <Pressable style={styles.inlineTextButton} onPress={onStartManualMode}>
+          <Text style={styles.inlineTextButtonText}>Use manual entry instead</Text>
+        </Pressable>
+      </View>
+
+      <CalendarFeedTutorialSection compact={isCompactPhone} />
     </ScrollView>
   );
 }
@@ -2819,11 +3260,11 @@ function CalendarFeedTutorialSection({ compact = false }: { compact?: boolean })
       />
 
       <View style={[styles.lowStressCard, compact && styles.lowStressCardCompact]}>
-        <Text style={styles.lowStressTitle}>What this backup is best at</Text>
+        <Text style={styles.lowStressTitle}>Tutorial below</Text>
         <Text style={styles.lowStressBody}>
-          Calendar feed backup is the best fallback when your school blocks API
-          keys. Due dates stay strong, but submission status still needs your
-          confirmation inside Study Planner.
+          Scroll down through the screenshots below and match what you see in Canvas.
+          This backup is best when your school blocks API keys: due dates stay strong,
+          but submission status still needs your confirmation inside Study Planner.
         </Text>
       </View>
 
@@ -3796,9 +4237,9 @@ function CanvasSettingsScreen({
   pasteImportMessage,
   onCanvasDomainChange,
   onCanvasApiAccessKeyChange,
-  onCalendarFeedUrlChange,
   onConnectApi,
   onToggleBackupOptions,
+  onOpenCalendarBackup,
   onManualDraftChange,
   onAddManualAssignment,
   onDeleteManualAssignment,
@@ -3826,9 +4267,9 @@ function CanvasSettingsScreen({
   pasteImportMessage: string;
   onCanvasDomainChange: (value: string) => void;
   onCanvasApiAccessKeyChange: (value: string) => void;
-  onCalendarFeedUrlChange: (value: string) => void;
   onConnectApi: () => void;
   onToggleBackupOptions: () => void;
+  onOpenCalendarBackup: () => void;
   onManualDraftChange: <K extends keyof ManualAssignmentDraft>(
     key: K,
     value: ManualAssignmentDraft[K],
@@ -3960,17 +4401,8 @@ function CanvasSettingsScreen({
               <Text style={styles.settingDetail}>
                 {hasCalendarConfig(calendarFeedUrl)
                   ? 'Calendar feed found. The app can load upcoming Canvas events.'
-                  : 'Paste a Canvas calendar feed URL here or set a default in .env.'}
+                  : 'Open the calendar feed setup screen to paste your .ics link.'}
               </Text>
-              <TextInput
-                value={calendarFeedUrl}
-                onChangeText={onCalendarFeedUrlChange}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="https://school.instructure.com/feeds/calendars/user_xxx.ics"
-                placeholderTextColor="#8C7A69"
-                style={styles.input}
-              />
               <Text style={styles.settingDetail}>
                 {calendarState === 'ready'
                   ? `${calendarEvents.length} calendar items loaded`
@@ -3983,9 +4415,10 @@ function CanvasSettingsScreen({
                   ? 'Direct device mode is active for this feed.'
                   : 'Feed dates are strong, but submission state still needs your confirmation.'}
               </Text>
+              <Pressable style={styles.inlineTextButton} onPress={onOpenCalendarBackup}>
+                <Text style={styles.inlineTextButtonText}>Open calendar feed setup</Text>
+              </Pressable>
             </View>
-
-            <CalendarFeedTutorialSection compact={isCompactPhone} />
 
             <View style={styles.settingDivider} />
 
@@ -4490,11 +4923,13 @@ function CanvasTutorialCard({
 }) {
   return (
     <View style={[styles.canvasTutorialCard, compact && styles.canvasTutorialCardCompact]}>
-      <Image
-        source={imageSource}
-        style={[styles.canvasTutorialImage, compact && styles.canvasTutorialImageCompact]}
-        resizeMode="contain"
-      />
+      <View style={[styles.canvasTutorialMedia, compact && styles.canvasTutorialMediaCompact]}>
+        <Image
+          source={imageSource}
+          style={[styles.canvasTutorialImage, compact && styles.canvasTutorialImageCompact]}
+          resizeMode="contain"
+        />
+      </View>
       <View style={[styles.canvasTutorialCopy, compact && styles.canvasTutorialCopyCompact]}>
         <Text style={styles.canvasTutorialStep}>Step {number}</Text>
         <Text style={[styles.canvasTutorialTitle, compact && styles.canvasTutorialTitleCompact]}>
@@ -6283,13 +6718,25 @@ const styles = StyleSheet.create({
   canvasTutorialCardCompact: {
     borderRadius: 16,
   },
+  canvasTutorialMedia: {
+    padding: 12,
+    backgroundColor: '#F5EEE4',
+  },
+  canvasTutorialMediaCompact: {
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
   canvasTutorialImage: {
     width: '100%',
     aspectRatio: 16 / 9,
-    backgroundColor: '#E7DDCF',
+    alignSelf: 'center',
+    backgroundColor: '#FFFDF8',
+    borderRadius: 14,
   },
   canvasTutorialImageCompact: {
-    aspectRatio: 4 / 3,
+    width: '92%',
+    aspectRatio: 16 / 9,
+    borderRadius: 12,
   },
   canvasTutorialCopy: {
     padding: 14,

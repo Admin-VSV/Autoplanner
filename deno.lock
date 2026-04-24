@@ -47,6 +47,7 @@
         "npm:@types/react@19.1",
         "npm:expo-constants@~18.0.13",
         "npm:expo-notifications@~0.32.16",
+        "npm:expo-secure-store@~15.0.8",
         "npm:expo-status-bar@~3.0.9",
         "npm:expo-web-browser@~15.0.8",
         "npm:expo@~54.0.33",
