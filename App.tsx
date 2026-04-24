@@ -210,6 +210,8 @@ const CANVAS_LINK_TUTORIAL_STEPS = [
   },
 ] as const;
 
+const BRAND_TILE = require('./assets/brand/logo-tile.png');
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(hasBackendConfig() ? 'auth' : 'onboarding');
   const [canvasDomain, setCanvasDomain] = useState('');
@@ -2324,6 +2326,7 @@ function AuthScreen({
       <HeaderBadge label="Study Planner" actionLabel={isSignUp ? 'Sign up' : 'Sign in'} />
 
       <View style={styles.heroCard}>
+        <BrandLockup subtitle="Calm planning for real students." />
         <Text style={styles.eyebrow}>ACCOUNT ACCESS</Text>
         <Text style={styles.heroTitle}>
           {isSignUp ? 'Create your Study Planner account.' : 'Sign in and pick up where you left off.'}
@@ -2485,6 +2488,7 @@ function LoadingScreen({ message }: { message: string }) {
   return (
     <View style={styles.loadingWrap}>
       <View style={styles.heroCard}>
+        <BrandLockup subtitle="Quiet setup, then straight back to work." compact />
         <Text style={styles.eyebrow}>SECURE SETUP</Text>
         <Text style={styles.heroTitle}>Getting your account ready.</Text>
         <View style={styles.loadingRow}>
@@ -4065,7 +4069,8 @@ function HeaderBadge({
 }) {
   return (
     <View style={styles.headerRow}>
-      <View>
+      <View style={styles.headerBrand}>
+        <Image source={BRAND_TILE} style={styles.headerBrandIcon} />
         <Text style={styles.eyebrow}>{label}</Text>
       </View>
 
@@ -4093,7 +4098,25 @@ function PlannerHeader({
         <Text style={styles.plannerHeaderDetail}>{detail}</Text>
       </View>
       <View style={styles.plannerHeaderMark}>
-        <Text style={styles.plannerHeaderMarkText}>SP</Text>
+        <Image source={BRAND_TILE} style={styles.plannerHeaderMarkImage} />
+      </View>
+    </View>
+  );
+}
+
+function BrandLockup({
+  subtitle,
+  compact = false,
+}: {
+  subtitle?: string;
+  compact?: boolean;
+}) {
+  return (
+    <View style={[styles.brandLockup, compact && styles.brandLockupCompact]}>
+      <Image source={BRAND_TILE} style={[styles.brandLockupIcon, compact && styles.brandLockupIconCompact]} />
+      <View style={styles.brandLockupCopy}>
+        <Text style={styles.brandLockupTitle}>StudyPlanner</Text>
+        {subtitle ? <Text style={styles.brandLockupSubtitle}>{subtitle}</Text> : null}
       </View>
     </View>
   );
@@ -5147,6 +5170,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerBrand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  headerBrandIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+  },
   plannerHeader: {
     marginTop: 8,
     marginBottom: 4,
@@ -5182,7 +5215,7 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 18,
-    backgroundColor: '#21352C',
+    backgroundColor: '#FCFAF6',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#1A241F',
@@ -5191,11 +5224,44 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
-  plannerHeaderMarkText: {
-    color: '#F8F1E8',
-    fontSize: 16,
+  plannerHeaderMarkImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+  },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginBottom: 18,
+  },
+  brandLockupCompact: {
+    marginBottom: 14,
+  },
+  brandLockupIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+  },
+  brandLockupIconCompact: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+  },
+  brandLockupCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  brandLockupTitle: {
+    color: '#1E2A24',
+    fontSize: 28,
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: -0.8,
+  },
+  brandLockupSubtitle: {
+    color: '#6B5C4E',
+    fontSize: 14,
+    lineHeight: 20,
   },
   eyebrow: {
     fontSize: 13,

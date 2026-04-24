@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "studyplanner",
+    "name": "StudyPlanner",
     "slug": "studyplanner",
     "scheme": "studyplanner",
     "version": "1.0.0",
@@ -14,7 +14,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#21352C"
     },
     "ios": {
       "supportsTablet": true,
@@ -24,7 +24,7 @@
       "package": "com.sanjivs.studyplanner",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#21352C"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false
