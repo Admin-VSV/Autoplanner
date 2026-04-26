@@ -5,7 +5,7 @@ const backendOnly = args.has("--backend-only");
 
 const checks = backendOnly
   ? [runDenoBackendTests]
-  : [runTypecheck, runSupportedModesQa, runDenoBackendTests];
+  : [runTypecheck, runSupportedModesQa, runPendingSignupStorageQa, runDenoBackendTests];
 
 let skipped = 0;
 
@@ -31,6 +31,14 @@ function runSupportedModesQa() {
     "node",
     "--experimental-strip-types",
     "./scripts/qa-supported-modes.mjs",
+  ]);
+}
+
+function runPendingSignupStorageQa() {
+  run("Pending Signup Storage QA", [
+    "node",
+    "--experimental-strip-types",
+    "./scripts/qa-pending-signup-storage.mjs",
   ]);
 }
 

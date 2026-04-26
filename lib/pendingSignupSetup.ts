@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+import { choosePendingSignupTokenStorage } from './pendingSignupStoragePolicy';
 
 export type PendingSignupCanvasMode = 'api' | 'calendar' | 'manual' | null;
 export type PendingSignupStage = 'collecting' | 'ready_to_verify';
@@ -24,12 +27,12 @@ const PENDING_SIGNUP_TOKEN_KEY = 'studyplanner.pendingSignupCanvasApiKey';
 export async function loadPendingSignupSetup(): Promise<PendingSignupSetupRecord | null> {
   const [rawSetup, canvasApiAccessKey] = await Promise.all([
     AsyncStorage.getItem(PENDING_SIGNUP_SETUP_KEY),
-    SecureStore.getItemAsync(PENDING_SIGNUP_TOKEN_KEY),
+    getPendingSignupCanvasApiKey(),
   ]);
 
   if (!rawSetup) {
     if (canvasApiAccessKey) {
-      await SecureStore.deleteItemAsync(PENDING_SIGNUP_TOKEN_KEY);
+      await deletePendingSignupCanvasApiKey();
     }
     return null;
   }
@@ -57,16 +60,69 @@ export async function savePendingSignupSetup(
   );
 
   if (canvasApiAccessKey?.trim()) {
-    await SecureStore.setItemAsync(PENDING_SIGNUP_TOKEN_KEY, canvasApiAccessKey.trim());
+    await setPendingSignupCanvasApiKey(canvasApiAccessKey.trim());
     return;
   }
 
-  await SecureStore.deleteItemAsync(PENDING_SIGNUP_TOKEN_KEY);
+  await deletePendingSignupCanvasApiKey();
 }
 
 export async function clearPendingSignupSetup(): Promise<void> {
   await Promise.all([
     AsyncStorage.removeItem(PENDING_SIGNUP_SETUP_KEY),
-    SecureStore.deleteItemAsync(PENDING_SIGNUP_TOKEN_KEY),
+    deletePendingSignupCanvasApiKey(),
   ]);
+}
+
+async function getPendingSignupCanvasApiKey(): Promise<string | null> {
+  const storageKind = await getPendingSignupTokenStorageKind();
+
+  if (storageKind === 'secure-store') {
+    return SecureStore.getItemAsync(PENDING_SIGNUP_TOKEN_KEY);
+  }
+
+  return AsyncStorage.getItem(PENDING_SIGNUP_TOKEN_KEY);
+}
+
+async function setPendingSignupCanvasApiKey(value: string): Promise<void> {
+  const storageKind = await getPendingSignupTokenStorageKind();
+
+  if (storageKind === 'secure-store') {
+    await Promise.all([
+      SecureStore.setItemAsync(PENDING_SIGNUP_TOKEN_KEY, value),
+      AsyncStorage.removeItem(PENDING_SIGNUP_TOKEN_KEY),
+    ]);
+    return;
+  }
+
+  await AsyncStorage.setItem(PENDING_SIGNUP_TOKEN_KEY, value);
+}
+
+async function deletePendingSignupCanvasApiKey(): Promise<void> {
+  const storageKind = await getPendingSignupTokenStorageKind();
+
+  if (storageKind === 'secure-store') {
+    await Promise.all([
+      SecureStore.deleteItemAsync(PENDING_SIGNUP_TOKEN_KEY),
+      AsyncStorage.removeItem(PENDING_SIGNUP_TOKEN_KEY),
+    ]);
+    return;
+  }
+
+  await AsyncStorage.removeItem(PENDING_SIGNUP_TOKEN_KEY);
+}
+
+async function getPendingSignupTokenStorageKind() {
+  return choosePendingSignupTokenStorage(
+    Platform.OS,
+    await isNativeSecureStoreAvailable(),
+  );
+}
+
+async function isNativeSecureStoreAvailable() {
+  try {
+    return await SecureStore.isAvailableAsync();
+  } catch {
+    return false;
+  }
 }
