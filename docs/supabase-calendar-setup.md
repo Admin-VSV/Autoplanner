@@ -25,7 +25,7 @@ If you do want local overrides, in Supabase:
    - `anon public` key
 
 Put them into:
-[.env](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\.env)
+[.env](../.env)
 
 ```text
 EXPO_PUBLIC_SUPABASE_URL=https://ywnnxsfztmjmpyauzlry.supabase.co
@@ -96,7 +96,7 @@ manual connect-and-refresh path used in the app demo.
 From the repo root:
 
 ```cmd
-cd /d "C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner"
+cd /d "<repo-root>"
 npm run supabase:setup
 ```
 
@@ -126,7 +126,7 @@ In `Edge Functions`, make sure you see:
 ## 6.5 Optional but recommended: turn on automatic background sync
 
 The repo already includes a GitHub Actions scheduler in:
-[scheduled-sync.yml](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\.github\workflows\scheduled-sync.yml)
+[scheduled-sync.yml](../.github/workflows/scheduled-sync.yml)
 
 In GitHub repo secrets, add:
 
@@ -143,7 +143,7 @@ Once this is set, saved calendar feeds will auto-refresh in the background every
 Start the app:
 
 ```cmd
-cd /d "C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner"
+cd /d "<repo-root>"
 npm run web -- --port 8083
 ```
 

@@ -38,7 +38,7 @@ SYNC_CRON_SECRET=<random-secret>
 
 ## What the frontend should do
 
-The app should use the helper in [lib/backend.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\lib\backend.ts).
+The app should use the helper in [lib/backend.ts](../lib/backend.ts).
 
 Flow:
 
@@ -53,13 +53,13 @@ Flow:
 ## Current repo entry points
 
 - Frontend helper:
-  [lib/backend.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\lib\backend.ts)
+  [lib/backend.ts](../lib/backend.ts)
 - OAuth start function:
-  [supabase/functions/canvas-oauth-start/index.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\functions\canvas-oauth-start\index.ts)
+  [supabase/functions/canvas-oauth-start/index.ts](../supabase/functions/canvas-oauth-start/index.ts)
 - OAuth callback function:
-  [supabase/functions/canvas-oauth-callback/index.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\functions\canvas-oauth-callback\index.ts)
+  [supabase/functions/canvas-oauth-callback/index.ts](../supabase/functions/canvas-oauth-callback/index.ts)
 - Manual sync function:
-  [supabase/functions/canvas-sync/index.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\functions\canvas-sync\index.ts)
+  [supabase/functions/canvas-sync/index.ts](../supabase/functions/canvas-sync/index.ts)
 
 ## Example frontend behavior
 

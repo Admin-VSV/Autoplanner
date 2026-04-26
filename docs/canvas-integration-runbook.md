@@ -56,7 +56,7 @@ In Supabase:
 ## Step 3: Set local frontend env
 
 Create or fill:
-[.env](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\.env)
+[.env](../.env)
 
 Use:
 
@@ -92,7 +92,7 @@ Without these, the backend functions will deploy but fail at runtime.
 ## Step 5: Link and deploy Supabase locally
 
 From:
-[studyplanner](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner)
+[studyplanner](<repo-root>)
 
 Run:
 
@@ -114,17 +114,17 @@ That script:
 
 Files involved:
 
-- [scripts/deploy-supabase.ps1](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\scripts\deploy-supabase.ps1)
-- [package.json](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\package.json)
+- [scripts/deploy-supabase.ps1](../scripts/deploy-supabase.ps1)
+- [package.json](../package.json)
 
 ## Step 6: Confirm the database objects exist
 
 After deploy, verify these migrations applied:
 
-- [202604050001_backend_foundation.sql](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\migrations\202604050001_backend_foundation.sql)
-- [202604050002_canvas_oauth_and_scheduler.sql](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\migrations\202604050002_canvas_oauth_and_scheduler.sql)
-- [202604050003_partial_sync_resilience.sql](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\migrations\202604050003_partial_sync_resilience.sql)
-- [202604050004_align_recommendation_bucket_default.sql](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\supabase\migrations\202604050004_align_recommendation_bucket_default.sql)
+- [202604050001_backend_foundation.sql](../supabase/migrations/202604050001_backend_foundation.sql)
+- [202604050002_canvas_oauth_and_scheduler.sql](../supabase/migrations/202604050002_canvas_oauth_and_scheduler.sql)
+- [202604050003_partial_sync_resilience.sql](../supabase/migrations/202604050003_partial_sync_resilience.sql)
+- [202604050004_align_recommendation_bucket_default.sql](../supabase/migrations/202604050004_align_recommendation_bucket_default.sql)
 
 Critical tables and functions:
 
@@ -144,7 +144,7 @@ Critical tables and functions:
 Start the app:
 
 ```cmd
-cd /d "C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner"
+cd /d "<repo-root>"
 npm run web -- --port 8083
 ```
 
@@ -158,8 +158,8 @@ Then:
 
 Code path:
 
-- [App.tsx](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\App.tsx)
-- [lib/backend.ts](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\lib\backend.ts)
+- [App.tsx](../App.tsx)
+- [lib/backend.ts](../lib/backend.ts)
 
 ## Step 8: Verify backend success
 
@@ -263,7 +263,7 @@ Fix:
 
 I already cleaned up the frontend contract so it matches the actual code:
 
-- [docs/mobile-oauth-wiring.md](C:\Users\vikra\OneDrive\Desktop\coding projects\studyplanner\docs\mobile-oauth-wiring.md)
+- [docs/mobile-oauth-wiring.md](../docs/mobile-oauth-wiring.md)
 
 I also verified the fallback calendar path separately, but that is not the full Canvas integration.
 

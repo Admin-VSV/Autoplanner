@@ -52,21 +52,21 @@ Usage:
 
 Generated brand assets live in:
 
-- [logo-tile.png](C:\Users\gamer\OneDrive\Documents\New%20project\assets\brand\logo-tile.png)
-- [logo-mark.png](C:\Users\gamer\OneDrive\Documents\New%20project\assets\brand\logo-mark.png)
-- [logo-tile.svg](C:\Users\gamer\OneDrive\Documents\New%20project\assets\brand\logo-tile.svg)
-- [logo-mark.svg](C:\Users\gamer\OneDrive\Documents\New%20project\assets\brand\logo-mark.svg)
+- [logo-tile.png](assets/brand/logo-tile.png)
+- [logo-mark.png](assets/brand/logo-mark.png)
+- [logo-tile.svg](assets/brand/logo-tile.svg)
+- [logo-mark.svg](assets/brand/logo-mark.svg)
 
 App-facing outputs:
 
-- [icon.png](C:\Users\gamer\OneDrive\Documents\New%20project\assets\icon.png)
-- [adaptive-icon.png](C:\Users\gamer\OneDrive\Documents\New%20project\assets\adaptive-icon.png)
-- [splash-icon.png](C:\Users\gamer\OneDrive\Documents\New%20project\assets\splash-icon.png)
-- [favicon.png](C:\Users\gamer\OneDrive\Documents\New%20project\assets\favicon.png)
+- [icon.png](assets/icon.png)
+- [adaptive-icon.png](assets/adaptive-icon.png)
+- [splash-icon.png](assets/splash-icon.png)
+- [favicon.png](assets/favicon.png)
 
 Regeneration script:
 
-- [generate-logo-assets.ps1](C:\Users\gamer\OneDrive\Documents\New%20project\scripts\generate-logo-assets.ps1)
+- [generate-logo-assets.ps1](scripts/generate-logo-assets.ps1)
 
 ## Usage guidance
 

@@ -134,6 +134,7 @@ type CustomReminderDraft = {
 };
 
 type ConnectedIntegration = 'google' | 'microsoft' | 'apple';
+type TabGlyphName = 'today' | 'upcoming' | 'reminders' | 'canvas' | 'settings';
 
 const SECTION_TABS: Array<{
   screen: Exclude<PlannerScreen, 'home'>;
@@ -164,13 +165,13 @@ const SECTION_TABS: Array<{
 const APP_TABS: Array<{
   screen: AppTabScreen;
   label: string;
-  icon: string;
+  glyph: TabGlyphName;
 }> = [
-  { screen: 'today', label: 'Today', icon: '✓' },
-  { screen: 'upcoming', label: 'Upcoming', icon: '◷' },
-  { screen: 'reminders', label: 'Reminders', icon: '🔔' },
-  { screen: 'canvas', label: 'Canvas', icon: '◎' },
-  { screen: 'settings', label: 'Settings', icon: '⚙' },
+  { screen: 'today', label: 'Today', glyph: 'today' },
+  { screen: 'upcoming', label: 'Upcoming', glyph: 'upcoming' },
+  { screen: 'reminders', label: 'Reminders', glyph: 'reminders' },
+  { screen: 'canvas', label: 'Canvas', glyph: 'canvas' },
+  { screen: 'settings', label: 'Settings', glyph: 'settings' },
 ];
 
 const INITIAL_ASSIGNMENTS = balancedStudentAssignments.map((assignment) => ({
@@ -259,6 +260,8 @@ const CANVAS_LINK_TUTORIAL_STEPS = [
 
 const BRAND_TILE = require('./assets/brand/logo-tile.png');
 const BRAND_MARK = require('./assets/brand/logo-mark.png');
+const SCREEN_CONTENT_WIDTH = Platform.OS === 'web' ? '90%' : '100%';
+const SCREEN_CONTENT_MAX_WIDTH = Platform.OS === 'web' ? 560 : '100%';
 
 export default function App() {
   const [showLaunchScreen, setShowLaunchScreen] = useState(true);
@@ -2483,7 +2486,24 @@ export default function App() {
 
   let mainContent = null;
 
-  if (activeAppTab === 'today') {
+  if (screen === 'home') {
+    mainContent = (
+      <HomeScreen
+        studentName={displayStudentName}
+        snapshot={snapshot}
+        dataMode={dataMode}
+        calendarConnectionMode={calendarConnectionMode}
+        syncState={syncState}
+        syncMessage={syncMessage}
+        calendarEvents={calendarEvents}
+        upcomingAssignments={upcomingAssignments}
+        onOpenSection={(nextScreen) => setScreen(nextScreen)}
+        onOpenTutorial={() => setScreen('tutorial')}
+        onRefresh={handleRefresh}
+        onOpenSettings={() => setScreen('settings')}
+      />
+    );
+  } else if (activeAppTab === 'today') {
     mainContent = (
       <TodayScreen
         studentName={displayStudentName}
@@ -3316,7 +3336,7 @@ function HomeScreen({
   const strongestMove = snapshot.topThree[0] ?? null;
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.appContent}>
       <HeaderBadge label="Study Planner" actionLabel="Settings" onPress={onOpenSettings} />
 
       <View style={styles.heroCard}>
@@ -4692,6 +4712,65 @@ function BrandLockup({
   );
 }
 
+function TabGlyph({ name, active }: { name: TabGlyphName; active: boolean }) {
+  const markStyle = active ? styles.tabGlyphMarkActive : styles.tabGlyphMark;
+  const strokeStyle = active ? styles.tabGlyphStrokeActive : styles.tabGlyphStroke;
+
+  if (name === 'today') {
+    return (
+      <View style={styles.tabGlyph}>
+        <View style={[styles.tabGlyphCheckShort, markStyle]} />
+        <View style={[styles.tabGlyphCheckLong, markStyle]} />
+      </View>
+    );
+  }
+
+  if (name === 'upcoming') {
+    return (
+      <View style={styles.tabGlyph}>
+        <View style={[styles.tabGlyphCalendar, strokeStyle]}>
+          <View style={[styles.tabGlyphCalendarTop, markStyle]} />
+          <View style={styles.tabGlyphCalendarDots}>
+            <View style={[styles.tabGlyphMiniDot, markStyle]} />
+            <View style={[styles.tabGlyphMiniDot, markStyle]} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (name === 'reminders') {
+    return (
+      <View style={styles.tabGlyph}>
+        <View style={[styles.tabGlyphBellBody, strokeStyle]} />
+        <View style={[styles.tabGlyphBellBase, markStyle]} />
+        <View style={[styles.tabGlyphBellClapper, markStyle]} />
+      </View>
+    );
+  }
+
+  if (name === 'canvas') {
+    return (
+      <View style={styles.tabGlyph}>
+        <View style={[styles.tabGlyphCanvasRing, strokeStyle]} />
+        <View style={[styles.tabGlyphCanvasNodeTop, markStyle]} />
+        <View style={[styles.tabGlyphCanvasNodeBottom, markStyle]} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.tabGlyph}>
+      <View style={[styles.tabGlyphSliderLineTop, markStyle]} />
+      <View style={[styles.tabGlyphSliderLineMiddle, markStyle]} />
+      <View style={[styles.tabGlyphSliderLineBottom, markStyle]} />
+      <View style={[styles.tabGlyphSliderKnobTop, active && styles.tabGlyphSliderKnobActive]} />
+      <View style={[styles.tabGlyphSliderKnobMiddle, active && styles.tabGlyphSliderKnobActive]} />
+      <View style={[styles.tabGlyphSliderKnobBottom, active && styles.tabGlyphSliderKnobActive]} />
+    </View>
+  );
+}
+
 function BottomTabBar({
   currentScreen,
   onNavigate,
@@ -4710,13 +4789,20 @@ function BottomTabBar({
               key={tab.screen}
               style={styles.bottomTabButton}
               onPress={() => onNavigate(tab.screen)}
+              accessibilityRole="tab"
+              accessibilityLabel={`${tab.label} tab`}
+              accessibilityState={{ selected: isActive }}
+              hitSlop={6}
             >
               <View style={[styles.bottomTabIconWrap, isActive && styles.bottomTabIconWrapActive]}>
-                <Text style={[styles.bottomTabIcon, isActive && styles.bottomTabIconActive]}>
-                  {tab.icon}
-                </Text>
+                <TabGlyph name={tab.glyph} active={isActive} />
               </View>
-              <Text style={[styles.bottomTabLabel, isActive && styles.bottomTabLabelActive]}>
+              <Text
+                style={[styles.bottomTabLabel, isActive && styles.bottomTabLabelActive]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
                 {tab.label}
               </Text>
             </Pressable>
@@ -5743,6 +5829,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    width: SCREEN_CONTENT_WIDTH,
+    maxWidth: SCREEN_CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
     paddingHorizontal: 20,
     paddingBottom: 40,
     gap: 18,
@@ -5753,6 +5842,9 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   appContent: {
+    width: SCREEN_CONTENT_WIDTH,
+    maxWidth: SCREEN_CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 132,
@@ -6836,6 +6928,164 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 10,
   },
+  tabGlyph: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabGlyphMark: {
+    backgroundColor: '#7A6856',
+  },
+  tabGlyphMarkActive: {
+    backgroundColor: '#FCFAF6',
+  },
+  tabGlyphStroke: {
+    borderColor: '#7A6856',
+  },
+  tabGlyphStrokeActive: {
+    borderColor: '#FCFAF6',
+  },
+  tabGlyphCheckShort: {
+    position: 'absolute',
+    left: 5,
+    top: 12,
+    width: 8,
+    height: 3,
+    borderRadius: 999,
+    transform: [{ rotate: '45deg' }],
+  },
+  tabGlyphCheckLong: {
+    position: 'absolute',
+    left: 10,
+    top: 9,
+    width: 13,
+    height: 3,
+    borderRadius: 999,
+    transform: [{ rotate: '-45deg' }],
+  },
+  tabGlyphCalendar: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 2,
+    overflow: 'hidden',
+  },
+  tabGlyphCalendarTop: {
+    height: 5,
+    width: '100%',
+  },
+  tabGlyphCalendarDots: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 4,
+    paddingTop: 4,
+  },
+  tabGlyphMiniDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 999,
+  },
+  tabGlyphBellBody: {
+    position: 'absolute',
+    top: 5,
+    width: 15,
+    height: 13,
+    borderTopLeftRadius: 8,
+    borderTopRightRadius: 8,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+  },
+  tabGlyphBellBase: {
+    position: 'absolute',
+    top: 17,
+    width: 18,
+    height: 3,
+    borderRadius: 999,
+  },
+  tabGlyphBellClapper: {
+    position: 'absolute',
+    top: 20,
+    width: 5,
+    height: 3,
+    borderRadius: 999,
+  },
+  tabGlyphCanvasRing: {
+    width: 17,
+    height: 17,
+    borderRadius: 999,
+    borderWidth: 2,
+  },
+  tabGlyphCanvasNodeTop: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+  },
+  tabGlyphCanvasNodeBottom: {
+    position: 'absolute',
+    left: 3,
+    bottom: 3,
+    width: 5,
+    height: 5,
+    borderRadius: 999,
+  },
+  tabGlyphSliderLineTop: {
+    position: 'absolute',
+    left: 3,
+    top: 5,
+    width: 18,
+    height: 2,
+    borderRadius: 999,
+  },
+  tabGlyphSliderLineMiddle: {
+    position: 'absolute',
+    left: 3,
+    top: 11,
+    width: 18,
+    height: 2,
+    borderRadius: 999,
+  },
+  tabGlyphSliderLineBottom: {
+    position: 'absolute',
+    left: 3,
+    top: 17,
+    width: 18,
+    height: 2,
+    borderRadius: 999,
+  },
+  tabGlyphSliderKnobTop: {
+    position: 'absolute',
+    top: 3,
+    left: 7,
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#7A6856',
+  },
+  tabGlyphSliderKnobMiddle: {
+    position: 'absolute',
+    top: 9,
+    right: 5,
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#7A6856',
+  },
+  tabGlyphSliderKnobBottom: {
+    position: 'absolute',
+    top: 15,
+    left: 11,
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#7A6856',
+  },
+  tabGlyphSliderKnobActive: {
+    backgroundColor: '#FCFAF6',
+  },
   bottomTabShell: {
     position: 'absolute',
     left: 16,
@@ -6874,13 +7124,6 @@ const styles = StyleSheet.create({
   },
   bottomTabIconWrapActive: {
     backgroundColor: '#21352C',
-  },
-  bottomTabIcon: {
-    color: '#7A6856',
-    fontSize: 18,
-  },
-  bottomTabIconActive: {
-    color: '#FCFAF6',
   },
   bottomTabLabel: {
     color: '#746555',
